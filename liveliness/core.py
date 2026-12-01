@@ -2278,7 +2278,7 @@ class SitemapFind(NamedTuple):
     # the site gave for a page, so it is reported as the last activity.
     page_date: datetime | None = None
 # The sitemap may lift a listing out of Unknown and never push one down. A
-# lastmod up to eighteen months old scores 40 as the site's own date, and the 5
+# lastmod up to eighteen months old scores at least 40, and the 5
 # a responding site earns brings that to 45, the foot of Likely Active. Older
 # dates would land a live site in Possibly Inactive or Inactive on the strength
 # of a file visitors do not read, so they count for nothing and the archive
@@ -2835,7 +2835,7 @@ def sitemap_date(url, now, deadline=None, landed=None):
             # A page date 13 to 18 months old scores below a recent publish,
             # so the publish is the better evidence then.
             if (recent_build is not None and wayback_recency_score(recent_build.date, now)
-                    > page_recency_score(found.date, now)):
+                    > sitemap_recency_score(found.date, now)):
                 return recent_build._replace(page_date=found.date)
             # Reported as the file that carried the date, for the breakdown.
             return found
@@ -3603,10 +3603,23 @@ def page_recency_score(dt, now):
     if age_days <= 90:   return 70
     if age_days <= 180:  return 65
     if age_days <= 365:  return 55
-    if age_days <= STALE_AFTER_DAYS: return 40
+    if age_days <= STALE_AFTER_DAYS: return 50
     if age_days <= 1095: return 25
     if age_days <= 1825: return 10
     return 3
+
+
+# A sitemap lastmod between a year and eighteen months old stays under the 45 a
+# recent publish or archive change earns, so either of those still outranks it.
+SITEMAP_OLD_SCORE = 40
+
+
+def sitemap_recency_score(dt, now):
+    """Score for a sitemap lastmod: a page date's, held to SITEMAP_OLD_SCORE past a year."""
+    score = page_recency_score(dt, now)
+    if dt is not None and (now - dt).days > 365:
+        return min(score, SITEMAP_OLD_SCORE)
+    return score
 
 
 def website_alive_bonus(best_date, now):
@@ -4043,10 +4056,10 @@ def score_project(project, budget_s=None):
                     if found.page_date is not None:
                         # The publish scores; the older page date is still the
                         # newest the site gave a page, so it stays on record.
-                        candidates.append(Candidate(page_recency_score(found.page_date, now),
+                        candidates.append(Candidate(sitemap_recency_score(found.page_date, now),
                                            found.page_date, SITEMAP_LABEL, SITEMAP))
                 else:
-                    candidates.append(Candidate(page_recency_score(found.date, now), found.date,
+                    candidates.append(Candidate(sitemap_recency_score(found.date, now), found.date,
                                        SITEMAP_LABEL, SITEMAP))
                     _log(f"    sitemap  → newest change {found.date:%Y-%m-%d} in {found.source[:70]}")
             else:
