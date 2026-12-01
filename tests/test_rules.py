@@ -2901,3 +2901,25 @@ def test_an_unqueued_notice_still_gets_no_status(monkeypatch):
                                         repo="https://github.com/x/widget"))
     assert result["adjudication"] is None and result["status"] is None
     assert result["notice_url"] == "https://x.org/news/widget-sunset/"
+
+
+def test_a_page_date_over_a_year_old_on_a_live_site_stays_likely_active():
+    from datetime import timedelta
+    from liveliness import core
+    now = _now()
+    assert core.page_recency_score(now - timedelta(days=366), now) == 50
+    assert core.page_recency_score(now - timedelta(days=core.STALE_AFTER_DAYS), now) == 50
+    assert core.page_recency_score(now - timedelta(days=core.STALE_AFTER_DAYS + 1), now) == 25
+
+
+def test_a_sitemap_date_over_a_year_old_stays_under_a_recent_publish():
+    from datetime import timedelta
+    from liveliness import core
+    now = _now()
+    old = now - timedelta(days=400)
+    assert core.sitemap_recency_score(old, now) == 40
+    assert core.sitemap_recency_score(old, now) < core.wayback_recency_score(now - timedelta(days=20), now)
+    for days in (30, 150, 300):
+        dt = now - timedelta(days=days)
+        assert core.sitemap_recency_score(dt, now) == core.page_recency_score(dt, now)
+    assert core.sitemap_recency_score(None, now) == 0

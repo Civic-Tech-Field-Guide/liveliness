@@ -129,7 +129,7 @@ When the address points to a section of a site, only entries at or under that ad
 
 The scorer skips the sitemap when a query string picks out the page, such as `project.php?id=12`, because it can't tell which entry is that page. It asks the Wayback Machine about the address with its query. When the homepage redirects, it asks about the page the homepage lands on. For a `#/` or `#!/` route it skips both sources, because the browser builds that page and the archive only sees the shell.
 
-The newest `lastmod` counts like a date the page gives for itself, but only if it is 18 months old or newer. At 18 months it scores 40, and the 5 points for a responding site bring it to 45, the bottom of Likely Active. An older `lastmod` counts for nothing, and the scorer asks the Wayback Machine instead. It also asks the archive when the sitemap's newest date is over a year old, and the higher of the two scores counts. When the sitemap holds both a page date over a year old and a recent publish, the publish counts, because it scores higher, and the page date is still reported as the last activity date.
+The newest `lastmod` counts like a date the page gives for itself, but only if it is 18 months old or newer. Between a year and 18 months old it scores 40, under the 50 a date on the page earns at that age, and the 5 points for a responding site bring it to 45, the bottom of Likely Active. An older `lastmod` counts for nothing, and the scorer asks the Wayback Machine instead. It also asks the archive when the sitemap's newest date is over a year old, and the higher of the two scores counts. When the sitemap holds both a page date over a year old and a recent publish, the publish counts, because it scores higher, and the page date is still reported as the last activity date.
 
 The scorer judges these rules on every entry on the site before it picks out the listing's section, because a regeneration stamps the whole file and a section of a few pages would slip under every threshold. These `lastmod` values don't count:
 
@@ -174,12 +174,12 @@ Each dated signal gets points by age. The best single signal sets the base score
 | 90 days or less | 85 | 70 | 55 | 45 |
 | 180 days or less | 80 | 65 | 50 | 45 |
 | 1 year or less | 70 | 55 | 45 | 45 |
-| 18 months or less | 55 | 40 | 0 | 0 |
+| 18 months or less | 55 | 50 (sitemap 40) | 0 | 0 |
 | 3 years or less | 35 | 25 (not sitemap) | 0 | 0 |
 | 5 years or less | 15 | 10 (not sitemap) | 0 | 0 |
 | Older | 5 | 3 (not sitemap) | 0 | 0 |
 
-A date the page gives for itself scores lower than a commit, because content systems update `dateModified` when a template changes and hand-written "last updated" lines go stale. It scores higher than a social post because it comes from the project's own site. A sitemap `lastmod` is the site giving the same kind of date in another file, so it scores the same, up to 18 months old. A Wayback Machine change within a year scores 45, the same floor as a recent footer copyright, because both show that someone is keeping the page up. An archived GitHub repository counts for at most 15.
+A date the page gives for itself scores lower than a commit, because content systems update `dateModified` when a template changes and hand-written "last updated" lines go stale. It scores higher than a social post because it comes from the project's own site. A sitemap `lastmod` is the site giving the same kind of date in another file, so it scores the same up to a year old, and 40 from there to 18 months, which keeps it under a recent publish or archive change. A Wayback Machine change within a year scores 45, the same floor as a recent footer copyright, because both show that someone is keeping the page up. An archived GitHub repository counts for at most 15.
 
 The scorer then adjusts the base score in this order, keeping it between 0 and 100:
 
