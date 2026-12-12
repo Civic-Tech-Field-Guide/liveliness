@@ -2030,6 +2030,11 @@ def _parse_date_loose(raw, now):
     return dt
 
 
+_YEAR_FIRST = (r"(?<![\d.,/-])(\d{4})"
+               r"(?:[/-](\d{1,2})[/-](\d{1,2})|\.(\d{2})\.(\d{2})|\.\s(\d{1,2})\.\s(\d{1,2})\.?)"
+               r"(?!\d)")
+
+
 def _parse_numeric_date(s):
     """
     (y, m, d) from an all-digits date, or None when the order cannot be known.
@@ -2048,9 +2053,11 @@ def _parse_numeric_date(s):
     # day before the month after a leading year, so this order is safe. The year
     # must not follow another date's separator, or "01.09.2026 - 05.10.2026"
     # would read its first year as the start of a year-first date.
-    m = re.search(r"(?<![\d.,/-])(\d{4})(?:[./-]|\.\s)(\d{1,2})(?:[./-]|\.\s)(\d{1,2})(?!\d)", s)
+    # A dotted one needs two-digit parts (2026.12.07) or the Korean spacing
+    # ("2026. 12. 7."): "2024.10.2" is a version number far more often than a date.
+    m = re.search(_YEAR_FIRST, s)
     if m:
-        y, mo, d = (int(g) for g in m.groups())
+        y, mo, d = [int(g) for g in m.groups() if g is not None]
         if 1 <= mo <= 12:
             return (y, mo, d)
 
@@ -2163,7 +2170,10 @@ def page_date_signals(html, headers, now, text=None):
         # A bare "snapshot" or "업데이트" next to today's date is as likely a
         # header clock or a page built on request as a real update, so those
         # two labels get the same today-or-yesterday discard as an unlabelled date.
-        if dt and _GENERIC_LABEL.fullmatch(_clean(m.group(1))) and (now - dt).days < 2:
+        # Those two also count only right before a date ("SNAPSHOT 7.DEC.2026"),
+        # never a date somewhere in the sentence after them.
+        if dt and _GENERIC_LABEL.fullmatch(_clean(m.group(1))) and (
+                (now - dt).days < 2 or not m.group(2)[:1].isdigit()):
             continue
         if dt:
             out.append((dt, 'the page\'s "%s" line' % _clean(m.group(1)).lower()))
@@ -2223,8 +2233,8 @@ _BARE_DATE_RE = re.compile(
     % (r"\d{1,2}", r"(?:\.|\s+de|\s+of)?", r"[^\W\d_]", r"(?:\s+de)?", r"[^\W\d_]")
     # 2026年12月7日 / 2026년 12월 7일
     + r"|(?:\d{4}\s*[年년]\s*\d{1,2}\s*[月월]\s*\d{1,2})"
-    # Year first: 2026/12/07, 2026-12-07, 2026.12.7, "2026. 12. 7."
-    + r"|(?:(?<![\d.,/-])\d{4}(?:[./-]|\.\s)\d{1,2}(?:[./-]|\.\s)\d{1,2}(?!\d))"
+    # Year first: 2026/12/07, 2026-12-07, 2026.12.07, "2026. 12. 7."
+    + r"|(?:(?<![\d.,/-])\d{4}(?:[/-]\d{1,2}[/-]\d{1,2}|\.\d{2}\.\d{2}|\.\s\d{1,2}\.\s\d{1,2}\.?)(?!\d))"
     # Compact, the same separator on both sides: 7.DEC.2026, 07-Dec-2026, 7/dec/2026
     + r"|(?:(?<!\d)\d{1,2}\.[^\W\d_]{3,12}\.\d{4})"
     + r"|(?:(?<!\d)\d{1,2}-[^\W\d_]{3,12}-\d{4})"

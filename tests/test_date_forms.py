@@ -21,7 +21,7 @@ def day(s):
     ("3.März.2026", "2026-03-03"),
     # Year first, which no country writes with the day before the month.
     ("2026/12/07", "2026-12-07"),
-    ("2026.12.7", "2026-12-07"),
+    ("2026.12.07", "2026-12-07"),
     ("2026. 12. 7.", "2026-12-07"),
     ("2026-12-7", "2026-12-07"),
     # Chinese and Japanese, Korean.
@@ -58,6 +58,9 @@ def test_reads(raw, want):
     "2019-May 2026",
     "Mar 3-Dec 2025",
     "Jun 5/Dec 2026",
+    # Version numbers.
+    "PyCharm 2023.3.1 released",
+    "Version 2024.10.2",
 ])
 
 def test_leaves_alone(raw):
@@ -107,3 +110,12 @@ def test_news_pages_count_the_new_forms(items):
     raw = core._BARE_DATE_RE.findall(items)
     days = {core._parse_date_loose(r, NOW).strftime("%Y-%m-%d") for r in raw}
     assert days == {"2026-12-01", "2026-11-20"}
+
+
+def test_snapshot_counts_only_right_before_a_date():
+    assert core.page_date_signals("", {}, NOW, text="Snapshot of the network, 3 March 2019") == []
+
+
+def test_version_numbers_do_not_make_a_news_page():
+    raw = core._BARE_DATE_RE.findall("Release 2024.10.2 and 2025.3.1 notes")
+    assert [r for r in raw if core._parse_date_loose(r, NOW)] == []
