@@ -24,7 +24,6 @@ def day(s):
     ("٧ ديسمبر، ٢٠٢٦", "2026-12-07"),
     ("7 ديسمبر/كانون الأول 2026", "2026-12-07"),
     ("2026. 12. 7.", "2026-12-07"),
-    ("2026/12/7", "2026-12-07"),
     # Chinese and Japanese, Korean.
     ("2026年12月7日", "2026-12-07"),
     ("２０２６年１２月７日", "2026-12-07"),
@@ -228,3 +227,19 @@ def test_any_short_punctuation_before_a_labelled_date(text):
 def test_version_tags_do_not_make_a_news_page(items):
     raw = core._BARE_DATE_RE.findall(items)
     assert [r for r in raw if core._parse_date_loose(r, NOW)] == []
+
+
+@pytest.mark.parametrize("text", ["Snapshot: *7 Dec 2026*", "Snapshot: ‘7 Dec 2026’",
+                                  "Snapshot: Mittwoch, 7. Dezember 2026"])
+def test_snapshot_after_punctuation_or_a_weekday(text):
+    assert core.page_date_signals("", {}, NOW, text=text)
+
+
+@pytest.mark.parametrize("text", ["Version updated 2024/10/2", "Updated to 2025/3/1"])
+def test_slash_release_tags_after_a_label_are_not_dates(text):
+    assert core.page_date_signals("", {}, NOW, text=text) == []
+
+
+def test_a_one_digit_slash_date_in_a_meta_tag_counts():
+    html = '<meta property="article:modified_time" content="2026/12/7">'
+    assert core.page_date_signals(html, {}, NOW, text="")

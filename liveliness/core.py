@@ -2051,7 +2051,7 @@ def _parse_date_loose(raw, now, whole_value=False):
 
 
 _YEAR_FIRST = (r"(?<![A-Za-z\d.,/-])(\d{4})"
-               r"(?:/(\d{1,2})/(\d{1,2})|-(\d{2})-(\d{2})"
+               r"(?:/(\d{2})/(\d{2})|-(\d{2})-(\d{2})"
                r"|\.\s(\d{1,2})\.\s(\d{1,2})\.)"
                r"(?!\d)")
 
@@ -2090,9 +2090,12 @@ def _numeric_candidates(s, whole_value=False):
         found.append((m.start(), (y, mo, d) if 1 <= mo <= 12 else None))
     # 2026.12.07 only as the whole value, the way a meta or time tag gives it.
     # In running text "Updated 2024.10.12" is a release number far more often.
-    m = re.fullmatch(r"(\d{4})\.(\d{2})\.(\d{2})", s.strip()) if whole_value else None
+    # 2026.12.07 or 2026/1/2 only as the whole value, the way a meta or time tag
+    # gives it; in running text both are release numbers far more often.
+    m = re.fullmatch(r"(\d{4})(?:\.(\d{2})\.(\d{2})|/(\d{1,2})/(\d{1,2}))",
+                     s.strip()) if whole_value else None
     if m:
-        y, mo, d = (int(g) for g in m.groups())
+        y, mo, d = [int(g) for g in m.groups() if g is not None]
         found.append((0, (y, mo, d) if 1 <= mo <= 12 else None))
 
     for m in re.finditer(r"\b(\d{1,2})\.(\d{1,2})\.(\d{4})\b", s):
@@ -2166,9 +2169,12 @@ def _date_leads(text, dt):
     month name first, and no other year ahead of the date's own. "Snapshot
     2019 report, 7 Dec 2026" and "Snapshot of the network, 3 March 2019" fail.
     """
-    text = text.lstrip("([«\"'“—–- ")
+    text = re.sub(r"^[^\w]+", "", text)
     first = re.match(r"[^\W\d_]+", text, re.U)
-    if first and first.group(0).lower() in _WEEKDAYS:
+    # A weekday in any language: a word other than a month, then a comma
+    # ("Wednesday, December 7", "Mittwoch, 7. Dezember").
+    if first and (first.group(0).lower() in _WEEKDAYS or (
+            first.group(0).lower() not in _MONTHS and text[first.end():first.end() + 1] == ",")):
         text = text[first.end():].lstrip(", ")
         first = re.match(r"[^\W\d_]+", text, re.U)
     if not (text[:1].isdigit() or (first and first.group(0).lower() in _MONTHS)):
