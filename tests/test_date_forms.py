@@ -56,9 +56,23 @@ def test_reads(raw, want):
     "Jan 2024 - Mar 2025",
     "Est. 2014 - Nov 2025",
     "2019-May 2026",
+    "Mar 3-Dec 2025",
+    "Jun 5/Dec 2026",
 ])
+
 def test_leaves_alone(raw):
     assert day(raw) is None
+
+
+@pytest.mark.parametrize("raw, want", [
+    # Day-first ranges and times keep their first date.
+    ("01.09.2026 - 05.10.2026", "2026-09-01"),
+    ("16.09.2026 - 18.09.2026", "2026-09-16"),
+    ("15/09/2026 - 20/09/2026", "2026-09-15"),
+    ("16.09.2026. 14.30 Uhr", "2026-09-16"),
+])
+def test_day_first_ranges_keep_their_first_date(raw, want):
+    assert day(raw) == want
 
 
 @pytest.mark.parametrize("text, want", [
@@ -74,3 +88,22 @@ def test_leaves_alone(raw):
 def test_labelled_page_dates(text, want):
     got = [dt.strftime("%Y-%m-%d") for dt, _ in core.page_date_signals("", {}, NOW, text=text)]
     assert want in got
+
+
+def test_a_bare_snapshot_label_next_to_today_s_date_counts_for_nothing():
+    got = core.page_date_signals("", {}, NOW, text="Snapshot generated 12.DEC.2026")
+    assert got == []
+    got = core.page_date_signals("", {}, NOW, text="업데이트 2026. 12. 12.")
+    assert got == []
+
+
+@pytest.mark.parametrize("items", [
+    "2026年12月1日 新闻 2026年11月20日 公告",
+    "2026. 12. 1. 소식 2026. 11. 20. 공지",
+    "2026/12/01 news 2026/11/20 notes",
+    "1.DEC.2026 post 20.NOV.2026 post",
+])
+def test_news_pages_count_the_new_forms(items):
+    raw = core._BARE_DATE_RE.findall(items)
+    days = {core._parse_date_loose(r, NOW).strftime("%Y-%m-%d") for r in raw}
+    assert days == {"2026-12-01", "2026-11-20"}

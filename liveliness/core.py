@@ -1980,11 +1980,13 @@ _L = r"[^\W\d_]"
 _DAY = r"(\d{1,2})(?:\.|st|nd|rd|th|er|º|°|ª)?"
 # "16 de septiembre de 2026", "16 di settembre", "16th of March".
 _OF = r"(?:\s+(?:de|di|of|d'))?"
-# Between the parts: spaces, or the dot, hyphen or slash of a compact date
-# ("7.DEC.2026", "07-Dec-2026") with no space around it, or nothing after a dot
-# the day or the month already took. A spaced hyphen is a range ("Jan 2024 -
-# Mar 2025"), and reading across it would make a date out of a year's last digits.
-_SEP = r"(?:[-/.]|\s+|(?<=\.))"
+# Between the parts: spaces, a dot, or nothing after a dot the day or the month
+# already took ("7.DEC.2026"). A hyphen or slash counts only when the same one
+# also stands between the month and the year ("07-Dec-2026"): alone, it is a
+# range ("Mar 3-Dec 2025", "Jan 2024 - Mar 2025"), and reading across it would
+# make a date nobody wrote.
+_SEP_DAY = r"(?:(?P<sep>[-/])|\s+|\.|(?<=\.))"
+_SEP_YEAR = r"(?(sep)(?P=sep)|(?:\s+|\.|(?<=\.)))"
 
 
 def _parse_date_loose(raw, now):
@@ -2005,10 +2007,11 @@ def _parse_date_loose(raw, now):
         y, mo, d = (int(g) for g in m.groups())
     else:
         # 20 March 2026 / 16. September 2026 / 16 de septiembre de 2026 / 7.DEC.2026
-        m = re.search(r"(?<!\d)%s%s%s(%s{3,12})\.?%s%s(\d{4})" % (_DAY, _OF, _SEP, _L, _OF, _SEP),
-                      s, re.U)
-        if m and m.group(2).lower() in _MONTHS:
-            d, mo, y = int(m.group(1)), _MONTHS[m.group(2).lower()], int(m.group(3))
+        # Groups: 1 the day, 2 the hyphen or slash, 3 the month, 4 the year.
+        m = re.search(r"(?<!\d)%s%s%s(%s{3,12})\.?%s%s(\d{4})"
+                      % (_DAY, _OF, _SEP_DAY, _L, _OF, _SEP_YEAR), s, re.U)
+        if m and m.group(3).lower() in _MONTHS:
+            d, mo, y = int(m.group(1)), _MONTHS[m.group(3).lower()], int(m.group(4))
         else:
             m = re.search(r"(%s{3,12})\.?\s+(\d{1,2}),?\s+(\d{4})" % _L, s, re.U)  # March 20, 2026
             if m and m.group(1).lower() in _MONTHS:
@@ -2042,11 +2045,14 @@ def _parse_numeric_date(s):
     before any of this existed.
     """
     # Year first: 2026/12/07, 2026.12.7, "2026. 12. 7.". No country writes the
-    # day before the month after a leading year, so this order is safe.
-    m = re.search(r"(?<!\d)(\d{4})\s*[./-]\s*(\d{1,2})\s*[./-]\s*(\d{1,2})(?!\d)", s)
+    # day before the month after a leading year, so this order is safe. The year
+    # must not follow another date's separator, or "01.09.2026 - 05.10.2026"
+    # would read its first year as the start of a year-first date.
+    m = re.search(r"(?<![\d.,/-])(\d{4})(?:[./-]|\.\s)(\d{1,2})(?:[./-]|\.\s)(\d{1,2})(?!\d)", s)
     if m:
         y, mo, d = (int(g) for g in m.groups())
-        return (y, mo, d) if 1 <= mo <= 12 else None
+        if 1 <= mo <= 12:
+            return (y, mo, d)
 
     m = re.search(r"\b(\d{1,2})\.(\d{1,2})\.(\d{4})\b", s)
     if m:
@@ -2105,6 +2111,8 @@ _DATE_LABELS = "|".join([
     r"آخر\s+تحديث", r"تاريخ\s+النشر", r"نشر\s+في", r"تم\s+التحديث",
 ])
 
+_GENERIC_LABEL = re.compile(r"snapshot|업데이트", re.I)
+
 _TEXT_DATE_RE = re.compile(
     r"(%s)\s*[:：\-–]?\s*(?=([\d%s][^<\n|·•]{5,32}))" % (_DATE_LABELS, _L[1:-1]),
     re.I | re.U)
@@ -2152,6 +2160,11 @@ def page_date_signals(html, headers, now, text=None):
     words = text if text is not None else readable_page(html)["text"]
     for m in _TEXT_DATE_RE.finditer(words[:4000]):
         dt = _parse_date_loose(m.group(2), now)
+        # A bare "snapshot" or "업데이트" next to today's date is as likely a
+        # header clock or a page built on request as a real update, so those
+        # two labels get the same today-or-yesterday discard as an unlabelled date.
+        if dt and _GENERIC_LABEL.fullmatch(_clean(m.group(1))) and (now - dt).days < 2:
+            continue
         if dt:
             out.append((dt, 'the page\'s "%s" line' % _clean(m.group(1)).lower()))
 
@@ -2207,7 +2220,15 @@ NEWS_MIN_DATES = 2
 # newest one is the signal; an old founding date loses to it by construction.
 _BARE_DATE_RE = re.compile(
     r"(?:%s%s\s+%s{3,12}\.?%s\s+\d{4})|(?:%s{3,12}\.?\s+\d{1,2},?\s+\d{4})"
-    % (r"\d{1,2}", r"(?:\.|\s+de|\s+of)?", r"[^\W\d_]", r"(?:\s+de)?", r"[^\W\d_]"),
+    % (r"\d{1,2}", r"(?:\.|\s+de|\s+of)?", r"[^\W\d_]", r"(?:\s+de)?", r"[^\W\d_]")
+    # 2026年12月7日 / 2026년 12월 7일
+    + r"|(?:\d{4}\s*[年년]\s*\d{1,2}\s*[月월]\s*\d{1,2})"
+    # Year first: 2026/12/07, 2026-12-07, 2026.12.7, "2026. 12. 7."
+    + r"|(?:(?<![\d.,/-])\d{4}(?:[./-]|\.\s)\d{1,2}(?:[./-]|\.\s)\d{1,2}(?!\d))"
+    # Compact, the same separator on both sides: 7.DEC.2026, 07-Dec-2026, 7/dec/2026
+    + r"|(?:(?<!\d)\d{1,2}\.[^\W\d_]{3,12}\.\d{4})"
+    + r"|(?:(?<!\d)\d{1,2}-[^\W\d_]{3,12}-\d{4})"
+    + r"|(?:(?<!\d)\d{1,2}/[^\W\d_]{3,12}/\d{4})",
     re.U)
 
 
