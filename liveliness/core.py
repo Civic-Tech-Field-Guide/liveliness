@@ -2160,21 +2160,33 @@ _GENERIC_LABEL = re.compile(r"snapshot|업데이트", re.I)
 
 
 _WEEKDAYS = {"monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday",
-             "mon", "tue", "tues", "wed", "thu", "thur", "thurs", "fri", "sat", "sun"}
+             "mon", "tue", "tues", "wed", "thu", "thur", "thurs", "fri", "sat", "sun",
+             # Spanish, French, German, Portuguese, Italian, Dutch
+             "lunes", "martes", "miércoles", "jueves", "viernes", "sábado", "domingo",
+             "lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche",
+             "montag", "dienstag", "mittwoch", "donnerstag", "freitag", "samstag", "sonntag",
+             "segunda", "terça", "quarta", "quinta", "sexta",
+             "lunedì", "martedì", "mercoledì", "giovedì", "venerdì", "sabato", "domenica",
+             "maandag", "dinsdag", "woensdag", "donderdag", "vrijdag", "zaterdag", "zondag"}
 
 
 def _date_leads(text, dt):
     """
-    True when the text after a generic label opens with its date: a number or a
+    True when the text after a label opens with its date: a number or a
     month name first, and no other year ahead of the date's own. "Snapshot
     2019 report, 7 Dec 2026" and "Snapshot of the network, 3 March 2019" fail.
     """
     text = re.sub(r"^[^\w]+", "", text)
+    # A byline ("by Jane Doe, 3 March 2026") or a connector word ("on", "am",
+    # "den") may stand between the label and its date.
+    text = re.sub(r"^(?:by|von|par|por|door|di|da)\s[^,\d]{1,40},\s*", "", text, flags=re.I)
+    text = re.sub(r"^(?:on|am|den|le|el|em|il|op|pada|at|el día|le jour)\s+", "", text, flags=re.I)
     first = re.match(r"[^\W\d_]+", text, re.U)
-    # A weekday in any language: a word other than a month, then a comma
-    # ("Wednesday, December 7", "Mittwoch, 7. Dezember").
+    # A weekday in any language: a word other than a month, followed by a
+    # comma or straight by the day ("Wednesday, December 7", "Samstag 7.").
     if first and (first.group(0).lower() in _WEEKDAYS or (
-            first.group(0).lower() not in _MONTHS and text[first.end():first.end() + 1] == ",")):
+            first.group(0).lower() not in _MONTHS
+            and re.match(r",|\s+\d", text[first.end():]))):
         text = text[first.end():].lstrip(", ")
         first = re.match(r"[^\W\d_]+", text, re.U)
     if not (text[:1].isdigit() or (first and first.group(0).lower() in _MONTHS)):
@@ -2183,7 +2195,7 @@ def _date_leads(text, dt):
     return bool(years) and int(years[0]) == dt.year
 
 _TEXT_DATE_RE = re.compile(
-    r"(%s)\s*[:：\-–]?\s*(?=((?:[^\w<\n|·•]{1,3}\s*)?(?:\d|%s)[^<\n|·•]{5,48}))" % (_DATE_LABELS, _L),
+    r"(%s)\s*[:：\-–]?\s*(?=((?:[^\w<\n]{1,3}\s*)?(?:\d|%s)[^<\n|·•]{5,48}))" % (_DATE_LABELS, _L),
     re.I | re.U)
 
 

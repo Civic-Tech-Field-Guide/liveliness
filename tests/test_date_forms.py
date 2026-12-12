@@ -258,3 +258,19 @@ def test_a_label_counts_only_for_the_date_right_after_it(text):
 def test_long_weekday_led_dates_keep_their_year(text, want):
     got = [dt.strftime("%Y-%m-%d") for dt, _ in core.page_date_signals("", {}, NOW, text=text)]
     assert want in got
+
+
+@pytest.mark.parametrize("text, want", [
+    ("Last updated on December 7, 2026", "2026-12-07"),
+    ("Last modified on 3 March 2026", "2026-03-03"),
+    ("Zuletzt aktualisiert am 5.12.2026", "2026-12-05"),
+    ("Opdateret den 5. december 2026", "2026-12-05"),
+    ("Aktualisiert: Samstag 7. Dezember 2026", "2026-12-07"),
+    ("Última actualización: sábado 5 de diciembre de 2026", "2026-12-05"),
+    ("Published by Jane Doe, 3 March 2026", "2026-03-03"),
+    ("Updated | 7 December 2026", "2026-12-07"),
+    ("Last updated: lunes December 7, 2026", "2026-12-07"),
+])
+def test_connectors_bylines_and_weekdays_before_a_labelled_date(text, want):
+    got = [dt.strftime("%Y-%m-%d") for dt, _ in core.page_date_signals("", {}, NOW, text=text)]
+    assert want in got
