@@ -1981,9 +1981,10 @@ _DAY = r"(\d{1,2})(?:\.|st|nd|rd|th|er|º|°|ª)?"
 # "16 de septiembre de 2026", "16 di settembre", "16th of March".
 _OF = r"(?:\s+(?:de|di|of|d'))?"
 # Between the parts: spaces, or the dot, hyphen or slash of a compact date
-# ("7.DEC.2026", "07-Dec-2026"), or nothing after a dot the day or the month
-# already took.
-_SEP = r"(?:\s*[-/.]\s*|\s+|(?<=\.))"
+# ("7.DEC.2026", "07-Dec-2026") with no space around it, or nothing after a dot
+# the day or the month already took. A spaced hyphen is a range ("Jan 2024 -
+# Mar 2025"), and reading across it would make a date out of a year's last digits.
+_SEP = r"(?:[-/.]|\s+|(?<=\.))"
 
 
 def _parse_date_loose(raw, now):
@@ -2004,7 +2005,7 @@ def _parse_date_loose(raw, now):
         y, mo, d = (int(g) for g in m.groups())
     else:
         # 20 March 2026 / 16. September 2026 / 16 de septiembre de 2026 / 7.DEC.2026
-        m = re.search(r"%s%s%s(%s{3,12})\.?%s%s(\d{4})" % (_DAY, _OF, _SEP, _L, _OF, _SEP),
+        m = re.search(r"(?<!\d)%s%s%s(%s{3,12})\.?%s%s(\d{4})" % (_DAY, _OF, _SEP, _L, _OF, _SEP),
                       s, re.U)
         if m and m.group(2).lower() in _MONTHS:
             d, mo, y = int(m.group(1)), _MONTHS[m.group(2).lower()], int(m.group(3))

@@ -52,6 +52,10 @@ def test_reads(raw, want):
     "7 listopad 2026",
     # A Levantine name that means two months.
     "7 تشرين 2026",
+    # Ranges: a year's last digits are not a day.
+    "Jan 2024 - Mar 2025",
+    "Est. 2014 - Nov 2025",
+    "2019-May 2026",
 ])
 def test_leaves_alone(raw):
     assert day(raw) is None
