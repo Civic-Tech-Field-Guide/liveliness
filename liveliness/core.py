@@ -2189,6 +2189,19 @@ _WEEKDAYS = {"monday", "tuesday", "wednesday", "thursday", "friday", "saturday",
              "неділя", "нд"}
 
 
+# Words that may stand between a label and its date.
+_LEAD_WORDS = {"on", "am", "den", "le", "el", "em", "il", "op", "pada", "at", "de", "du",
+               "by", "von", "par", "por", "door", "di", "da", "från", "af", "في", "в", "о"}
+
+
+def _points_at_date(text):
+    first = re.match(r"[^\W\d_]+", text, re.U)
+    if not first:
+        return True
+    w = first.group(0).lower()
+    return w in _MONTHS or w in _WEEKDAYS or w in _LEAD_WORDS
+
+
 _DATE_FILLERS = {"st", "nd", "rd", "th", "of", "de", "del", "du", "den", "der", "a", "г"}
 
 
@@ -2267,6 +2280,12 @@ def page_date_signals(html, headers, now, text=None):
         # never a date somewhere in the sentence after them.
         generic = _GENERIC_LABEL.fullmatch(_clean(m.group(1)))
         if dt and generic and ((now - dt).days < 2 or not _date_leads(m.group(2), dt)):
+            continue
+        # A word straight after a label counts only when it belongs to a date
+        # (a month, a weekday, "on", a byline): "We updated the map for
+        # elections held 30 November 2026" and the label stem inside
+        # "Publications" say nothing about the page itself.
+        if dt and not generic and not _points_at_date(m.group(2)):
             continue
         if dt:
             out.append((dt, 'the page\'s "%s" line' % _clean(m.group(1)).lower()))

@@ -315,3 +315,9 @@ def test_snapshot_needs_its_own_date_first(text):
 
 def test_a_spanish_time_after_an_ambiguous_date_is_not_a_range():
     assert day("05/06/2026 a las 10:00 (2026-11-30)") == "2026-11-30"
+
+
+@pytest.mark.parametrize("text", ["We updated the map for elections held 30 November 2026",
+                                  "Publications: Annual report, 3 March 2026"])
+def test_prose_after_a_label_is_not_the_page_date(text):
+    assert core.page_date_signals("", {}, NOW, text=text) == []
