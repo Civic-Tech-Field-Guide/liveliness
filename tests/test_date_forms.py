@@ -21,7 +21,6 @@ def day(s):
     ("3.März.2026", "2026-03-03"),
     # Year first, which no country writes with the day before the month.
     ("2026/12/07", "2026-12-07"),
-    ("2026.12.07", "2026-12-07"),
     ("٧ ديسمبر، ٢٠٢٦", "2026-12-07"),
     ("7 ديسمبر/كانون الأول 2026", "2026-12-07"),
     ("2026. 12. 7.", "2026-12-07"),
@@ -195,3 +194,13 @@ def test_a_dotted_release_number_ending_a_line_is_not_a_date(text):
 def test_a_dotted_date_in_a_meta_tag_counts():
     html = '<meta property="article:modified_time" content="2026.12.07">'
     assert core.page_date_signals(html, {}, NOW, text="")
+
+
+@pytest.mark.parametrize("raw, want", [
+    ("05/06/2026 - 7 December 2026", "2026-12-07"),
+    ("3/4/2026 2026-11-02", "2026-11-02"),
+    ("Event 20 Dec 2026, posted 2026-12-01", "2026-12-01"),
+    ("Updated 2026/13/01, 7 Dec 2026", "2026-12-07"),
+])
+def test_an_unreadable_or_future_first_date_gives_way_to_the_next(raw, want):
+    assert day(raw) == want

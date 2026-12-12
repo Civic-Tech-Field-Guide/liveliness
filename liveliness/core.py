@@ -2034,19 +2034,19 @@ def _parse_date_loose(raw, now, whole_value=False):
             found.append((m.start(), (int(m.group(3)), _MONTHS[m.group(1).lower()],
                                       int(m.group(2)))))
             break
-    if not found:
-        return None
-    ymd = min(found, key=lambda f: f[0])[1]
-    if not ymd:
-        return None
-    y, mo, d = ymd
-    try:
-        dt = datetime(y, mo, d, tzinfo=timezone.utc)
-    except ValueError:
-        return None
-    if dt > now + timedelta(days=1) or dt.year < 2000:
-        return None
-    return dt
+    # The earliest date that is a real, past date. One that can't be read
+    # (05/06/2026, a 13th month) or lies ahead (an event) gives way to the next.
+    for _, ymd in sorted(found, key=lambda f: f[0]):
+        if not ymd:
+            continue
+        try:
+            dt = datetime(*ymd, tzinfo=timezone.utc)
+        except ValueError:
+            continue
+        if dt > now + timedelta(days=1) or dt.year < 2000:
+            continue
+        return dt
+    return None
 
 
 _YEAR_FIRST = (r"(?<![\d.,/-])(\d{4})"
