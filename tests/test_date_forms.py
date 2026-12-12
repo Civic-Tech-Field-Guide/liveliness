@@ -22,6 +22,8 @@ def day(s):
     # Year first, which no country writes with the day before the month.
     ("2026/12/07", "2026-12-07"),
     ("2026.12.07", "2026-12-07"),
+    ("٧ ديسمبر، ٢٠٢٦", "2026-12-07"),
+    ("7 ديسمبر/كانون الأول 2026", "2026-12-07"),
     ("2026. 12. 7.", "2026-12-07"),
     ("2026/12/7", "2026-12-07"),
     # Chinese and Japanese, Korean.
@@ -148,3 +150,32 @@ def test_snapshot_reads_long_form_dates(text):
 def test_hyphenated_build_tags_do_not_make_a_news_page():
     raw = core._BARE_DATE_RE.findall("Release 2024-10-2 and 2025-3-1 notes")
     assert [r for r in raw if core._parse_date_loose(r, NOW)] == []
+
+
+@pytest.mark.parametrize("text", ["Last updated (7 December 2026)", "Published — 7 December 2026",
+                                  "Updated [7 Dec 2026]", 'Updated: "7 December 2026"',
+                                  "Published «7 Dec 2026»"])
+def test_punctuation_between_label_and_date(text):
+    got = [dt.strftime("%Y-%m-%d") for dt, _ in core.page_date_signals("", {}, NOW, text=text)]
+    assert "2026-12-07" in got
+
+
+@pytest.mark.parametrize("text", ["Updated to 2024.10.12", "Updated 2024.10.12 release"])
+def test_dotted_release_numbers_in_text_are_not_dates(text):
+    assert core.page_date_signals("", {}, NOW, text=text) == []
+
+
+@pytest.mark.parametrize("raw, want", [
+    ("16.09.2026, build 2025/01/02", "2026-09-16"),
+    ("16/09/2026 – 2026/09/20", "2026-09-16"),
+])
+def test_the_first_date_written_wins(raw, want):
+    assert day(raw) == want
+
+
+@pytest.mark.parametrize("text", ["Snapshot 30 de septiembre de 2026",
+                                  "Snapshot: 7th of December, 2026",
+                                  "Snapshot 16 de septiembre de 2026",
+                                  "Snapshot: Wednesday, December 7, 2026"])
+def test_snapshot_reads_any_length_of_date(text):
+    assert core.page_date_signals("", {}, NOW, text=text)
