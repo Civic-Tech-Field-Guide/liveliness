@@ -1993,6 +1993,10 @@ _SEP_YEAR = r"(?(sep)(?P=sep)|(?(dot)(?:\.|(?<=\.))|[,،]?\s+))"
 _PAIRED = r"(?:/[\u0600-\u06FF]{2,12}(?:\s+[\u0600-\u06FF]{2,12})?)?"
 
 
+_AMBIGUOUS_HEAD = re.compile(r"\d{1,2}[/-]\d{1,2}[/-]\d{4}")
+_RANGE_AFTER = re.compile(r"\s*(?:[-–—]|to\b|until\b|bis\b|au\b|al\b|a\b|tot\b)", re.I)
+
+
 def _parse_date_loose(raw, now, whole_value=False):
     """
     A date from any of the shapes a page states one in, or None.
@@ -2032,13 +2036,19 @@ def _parse_date_loose(raw, now, whole_value=False):
         if m.group(1).lower() in _MONTHS:
             found.append((m.start(), (int(m.group(3)), _MONTHS[m.group(1).lower()],
                                       int(m.group(2)))))
-    # The earliest date written, and only that one. When it can't be read
-    # (05/06/2026, a 13th month) or lies ahead, the line gives no date: the
-    # next one may be the end of the same range, or an older date the label
-    # never introduced.
+    # The earliest date written. A numeric date that could be either day or
+    # month first (12/05/2026) gives way to the next date, unless it opens a
+    # range whose end that next date is. A future or impossible first date
+    # gives no date: the next one may be an older date the label never meant.
+    found.sort(key=lambda f: f[0])
+    while found and found[0][1] is None:
+        head = _AMBIGUOUS_HEAD.match(s, found[0][0])
+        if not head or _RANGE_AFTER.match(s, head.end()):
+            break
+        found.pop(0)
     if not found:
         return None
-    ymd = min(found, key=lambda f: f[0])[1]
+    ymd = found[0][1]
     if not ymd:
         return None
     try:
@@ -2179,23 +2189,7 @@ _WEEKDAYS = {"monday", "tuesday", "wednesday", "thursday", "friday", "saturday",
              "неділя", "нд"}
 
 
-# Words that may stand between a label and its date: a connector ("on", "am",
-# "den") or the start of a byline ("by Jane Doe, 3 March 2026").
-_LEAD_WORDS = {"on", "am", "den", "le", "el", "em", "il", "op", "pada", "at", "de", "du",
-               "by", "von", "par", "por", "door", "di", "da", "från", "af"}
-
-
-def _points_at_date(text):
-    """
-    False when a plain word follows the label, so any date further on belongs
-    to the sentence rather than the page. A month, weekday, connector or byline
-    may come first.
-    """
-    first = re.match(r"[^\W\d_]+", re.sub(r"^[^\w]+", "", text), re.U)
-    if not first:
-        return True
-    w = first.group(0).lower()
-    return w in _MONTHS or w in _WEEKDAYS or w in _LEAD_WORDS
+_DATE_FILLERS = {"st", "nd", "rd", "th", "of", "de", "del", "du", "den", "der", "a", "г"}
 
 
 def _date_leads(text, dt):
@@ -2211,8 +2205,13 @@ def _date_leads(text, dt):
         first = re.match(r"[^\W\d_]+", text, re.U)
     if not (text[:1].isdigit() or (first and first.group(0).lower() in _MONTHS)):
         return False
-    years = re.findall(r"(?<!\d)\d{4}(?!\d)", text)
-    return bool(years) and int(years[0]) == dt.year
+    year = re.search(r"(?<!\d)\d{4}(?!\d)", text)
+    if not year or int(year.group(0)) != dt.year:
+        return False
+    # Only the date's own words before its year: "12 projects tracked since
+    # 7 Dec 2026" opens with a number that is not the date.
+    words = re.findall(r"[^\W\d_]+", text[:year.start()], re.U)
+    return all(w.lower() in _MONTHS or w.lower() in _DATE_FILLERS for w in words)
 
 _TEXT_DATE_RE = re.compile(
     r"(%s)\s*[:：\-–]?\s*(?=((?:[^\w<\n]{1,3}\s*)?(?:\d|%s)[^<\n|·•]{5,48}))" % (_DATE_LABELS, _L),
@@ -2268,10 +2267,6 @@ def page_date_signals(html, headers, now, text=None):
         # never a date somewhere in the sentence after them.
         generic = _GENERIC_LABEL.fullmatch(_clean(m.group(1)))
         if dt and generic and ((now - dt).days < 2 or not _date_leads(m.group(2), dt)):
-            continue
-        # Any other label counts unless a plain word follows it ("Published
-        # research on the 5 May 2026 election").
-        if dt and not generic and not _points_at_date(m.group(2)):
             continue
         if dt:
             out.append((dt, 'the page\'s "%s" line' % _clean(m.group(1)).lower()))

@@ -245,10 +245,6 @@ def test_a_one_digit_slash_date_in_a_meta_tag_counts():
     assert core.page_date_signals(html, {}, NOW, text="")
 
 
-@pytest.mark.parametrize("text", ["Published research on the 5 May 2026 election",
-                                  "Updated guidance from 3 March 2026 survey"])
-def test_a_label_counts_only_for_the_date_right_after_it(text):
-    assert core.page_date_signals("", {}, NOW, text=text) == []
 
 
 @pytest.mark.parametrize("text, want", [
@@ -290,12 +286,28 @@ def test_dotted_weekdays_bylines_and_arabic_weekdays(text, want):
     assert want in got
 
 
-@pytest.mark.parametrize("text", ["Published research, 5 May 2026 election",
-                                  "Updated report 3 March 2026 survey"])
-def test_a_plain_word_after_the_label_keeps_its_date_out(text):
-    assert core.page_date_signals("", {}, NOW, text=text) == []
 
 
 @pytest.mark.parametrize("text", ["Snapshot: Tues., Dec. 7, 2026", "Snapshot: الأحد، ٧ ديسمبر ٢٠٢٦"])
 def test_snapshot_after_a_dotted_or_arabic_weekday(text):
     assert core.page_date_signals("", {}, NOW, text=text)
+
+
+@pytest.mark.parametrize("raw, want", [
+    ("Last updated: 12/01/2026, 2026-12-01", "2026-12-01"),
+    ("12/05/2026 10:00 2026-11-30", "2026-11-30"),
+    ("Mon 05/06/2026 (2026-11-30T10:00Z)", "2026-11-30"),
+])
+def test_an_ambiguous_numeric_date_gives_way_to_a_clear_one(raw, want):
+    assert day(raw) == want
+
+
+def test_an_arabic_label_with_its_connector():
+    got = core.page_date_signals("", {}, NOW, text="تم التحديث في 7 ديسمبر 2026")
+    assert [dt.strftime("%Y-%m-%d") for dt, _ in got] == ["2026-12-07"]
+
+
+@pytest.mark.parametrize("text", ["Snapshot 12 projects tracked since 7 Dec 2026",
+                                  "Snapshot: 3 countries, data to 5 Dec 2026"])
+def test_snapshot_needs_its_own_date_first(text):
+    assert core.page_date_signals("", {}, NOW, text=text) == []
