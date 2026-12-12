@@ -311,3 +311,7 @@ def test_an_arabic_label_with_its_connector():
                                   "Snapshot: 3 countries, data to 5 Dec 2026"])
 def test_snapshot_needs_its_own_date_first(text):
     assert core.page_date_signals("", {}, NOW, text=text) == []
+
+
+def test_a_spanish_time_after_an_ambiguous_date_is_not_a_range():
+    assert day("05/06/2026 a las 10:00 (2026-11-30)") == "2026-11-30"

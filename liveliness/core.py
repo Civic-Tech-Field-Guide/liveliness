@@ -1994,7 +1994,7 @@ _PAIRED = r"(?:/[\u0600-\u06FF]{2,12}(?:\s+[\u0600-\u06FF]{2,12})?)?"
 
 
 _AMBIGUOUS_HEAD = re.compile(r"\d{1,2}[/-]\d{1,2}[/-]\d{4}")
-_RANGE_AFTER = re.compile(r"\s*(?:[-–—]|to\b|until\b|bis\b|au\b|al\b|a\b|tot\b)", re.I)
+_RANGE_AFTER = re.compile(r"\s*(?:[-–—]|to\b|until\b|bis\b|au\b|al\b|tot\b)", re.I)
 
 
 def _parse_date_loose(raw, now, whole_value=False):
