@@ -65,6 +65,8 @@ def test_reads(raw, want):
     "Build 2024-10-2",
     "Chapter 3.May 2026",
     "See 1.5.Mar 2026",
+    "2026年11月 3件",
+    "2026년 11월 3건",
     "Version 2024.10.2",
 ])
 
@@ -113,6 +115,8 @@ def test_a_bare_snapshot_label_next_to_today_s_date_counts_for_nothing():
     "2026. 12. 1. 소식 2026. 11. 20. 공지",
     "2026/12/01 news 2026/11/20 notes",
     "1.DEC.2026 post 20.NOV.2026 post",
+    "١ ديسمبر، ٢٠٢٦ خبر ٢٠ نوفمبر، ٢٠٢٦",
+    "1 ديسمبر/كانون الأول 2026 خبر 20 نوفمبر/تشرين الثاني 2026",
 ])
 def test_news_pages_count_the_new_forms(items):
     raw = core._BARE_DATE_RE.findall(items)
@@ -168,6 +172,8 @@ def test_dotted_release_numbers_in_text_are_not_dates(text):
 @pytest.mark.parametrize("raw, want", [
     ("16.09.2026, build 2025/01/02", "2026-09-16"),
     ("16/09/2026 – 2026/09/20", "2026-09-16"),
+    ("16 September 2026 – 2026-09-20", "2026-09-16"),
+    ("20 Sep 2026 (2027年1月5日)", "2026-09-20"),
 ])
 def test_the_first_date_written_wins(raw, want):
     assert day(raw) == want
@@ -179,3 +185,13 @@ def test_the_first_date_written_wins(raw, want):
                                   "Snapshot: Wednesday, December 7, 2026"])
 def test_snapshot_reads_any_length_of_date(text):
     assert core.page_date_signals("", {}, NOW, text=text)
+
+
+@pytest.mark.parametrize("text", ["Published: 2024.10.12", "Version updated 2024.10.12\nDownload"])
+def test_a_dotted_release_number_ending_a_line_is_not_a_date(text):
+    assert core.page_date_signals("", {}, NOW, text=text) == []
+
+
+def test_a_dotted_date_in_a_meta_tag_counts():
+    html = '<meta property="article:modified_time" content="2026.12.07">'
+    assert core.page_date_signals(html, {}, NOW, text="")

@@ -1993,9 +1993,16 @@ _SEP_YEAR = r"(?(sep)(?P=sep)|(?(dot)(?:\.|(?<=\.))|[,،]?\s+))"
 _PAIRED = r"(?:/[\u0600-\u06FF]{2,12}(?:\s+[\u0600-\u06FF]{2,12})?)?"
 
 
-def _parse_date_loose(raw, now):
+def _parse_date_loose(raw, now, whole_value=False):
     """
     A date from any of the shapes a page states one in, or None.
+
+    The first date written wins, whatever its shape: in a range or a line with
+    two dates ("16 September 2026 – 2026-09-20") the first is the one meant.
+
+    whole_value says raw is a tag's whole value (a meta, time or ld+json date),
+    where a dotted 2026.12.07 is a date; in running text it is more often a
+    release number.
 
     Rejects anything in the future or before 2000: a page carrying a 1970 epoch
     stamp or a 2031 copyright is stating a template default, not activity.
@@ -2004,28 +2011,35 @@ def _parse_date_loose(raw, now):
     if not s:
         return None
 
-    m = (re.search(r"(\d{4})-(\d{2})-(\d{2})", s)                     # ISO
-         # 2026年12月7日 / 2026년 12월 7일
-         or re.search(r"(\d{4})\s*[年년]\s*(\d{1,2})\s*[月월]\s*(\d{1,2})", s))
+    found = _numeric_candidates(s, whole_value)
+    m = re.search(r"(\d{4})-(\d{2})-(\d{2})", s)                       # ISO
     if m:
-        y, mo, d = (int(g) for g in m.groups())
-    else:
-        # 20 March 2026 / 16. September 2026 / 16 de septiembre de 2026 / 7.DEC.2026
-        # Groups: 1 the day, 2 the separator, 3 the empty dot marker, 4 the
-        # month, 5 the year.
-        m = re.search(r"(?<!\d)%s%s%s(%s{3,12})\.?%s%s%s(\d{4})"
-                      % (_DAY, _OF, _SEP_DAY, _L, _PAIRED, _OF, _SEP_YEAR), s, re.U)
-        if m and m.group(4).lower() in _MONTHS:
-            d, mo, y = int(m.group(1)), _MONTHS[m.group(4).lower()], int(m.group(5))
-        else:
-            m = re.search(r"(%s{3,12})\.?\s+(\d{1,2}),?\s+(\d{4})" % _L, s, re.U)  # March 20, 2026
-            if m and m.group(1).lower() in _MONTHS:
-                mo, d, y = _MONTHS[m.group(1).lower()], int(m.group(2)), int(m.group(3))
-            else:
-                parsed = _parse_numeric_date(s)
-                if not parsed:
-                    return None
-                y, mo, d = parsed
+        found.append((m.start(), tuple(int(g) for g in m.groups())))
+    # 2026年12月7日 / 2026년 12월 7일, with the day's own mark: "2026年11月 3件"
+    # is a month archive and a count, not a date.
+    m = re.search(r"(\d{4})\s*[年년]\s*(\d{1,2})\s*[月월]\s*(\d{1,2})\s*[日일]", s)
+    if m:
+        found.append((m.start(), tuple(int(g) for g in m.groups())))
+    # 20 March 2026 / 16. September 2026 / 16 de septiembre de 2026 / 7.DEC.2026
+    # Groups: 1 the day, 2 the separator, 3 the empty dot marker, 4 the month,
+    # 5 the year.
+    for m in re.finditer(r"(?<!\d)%s%s%s(%s{3,12})\.?%s%s%s(\d{4})"
+                         % (_DAY, _OF, _SEP_DAY, _L, _PAIRED, _OF, _SEP_YEAR), s, re.U):
+        if m.group(4).lower() in _MONTHS:
+            found.append((m.start(), (int(m.group(5)), _MONTHS[m.group(4).lower()],
+                                      int(m.group(1)))))
+            break
+    for m in re.finditer(r"(%s{3,12})\.?\s+(\d{1,2}),?\s+(\d{4})" % _L, s, re.U):  # March 20, 2026
+        if m.group(1).lower() in _MONTHS:
+            found.append((m.start(), (int(m.group(3)), _MONTHS[m.group(1).lower()],
+                                      int(m.group(2)))))
+            break
+    if not found:
+        return None
+    ymd = min(found, key=lambda f: f[0])[1]
+    if not ymd:
+        return None
+    y, mo, d = ymd
     try:
         dt = datetime(y, mo, d, tzinfo=timezone.utc)
     except ValueError:
@@ -2041,7 +2055,13 @@ _YEAR_FIRST = (r"(?<![\d.,/-])(\d{4})"
                r"(?!\d)")
 
 
-def _parse_numeric_date(s):
+def _parse_numeric_date(s, whole_value=False):
+    """(y, m, d) from the first all-digits date in s, or None."""
+    found = _numeric_candidates(s, whole_value)
+    return min(found, key=lambda f: f[0])[1] if found else None
+
+
+def _numeric_candidates(s, whole_value=False):
     """
     (y, m, d) from an all-digits date, or None when the order cannot be known.
 
@@ -2070,7 +2090,7 @@ def _parse_numeric_date(s):
         found.append((m.start(), (y, mo, d) if 1 <= mo <= 12 else None))
     # 2026.12.07 only as the whole value, the way a meta or time tag gives it.
     # In running text "Updated 2024.10.12" is a release number far more often.
-    m = re.fullmatch(r"(\d{4})\.(\d{2})\.(\d{2})", s.strip())
+    m = re.fullmatch(r"(\d{4})\.(\d{2})\.(\d{2})", s.strip()) if whole_value else None
     if m:
         y, mo, d = (int(g) for g in m.groups())
         found.append((0, (y, mo, d) if 1 <= mo <= 12 else None))
@@ -2090,7 +2110,7 @@ def _parse_numeric_date(s):
         else:
             got = None                # both under 13: unknowable, so not read
         found.append((m.start(), got))
-    return min(found)[1] if found else None
+    return found
 
 
 # Where a page states its own date, best evidence first.
@@ -2187,18 +2207,18 @@ def page_date_signals(html, headers, now, text=None):
                 stack.extend(node)
             elif isinstance(node, dict):
                 for key in ("dateModified", "datePublished"):
-                    dt = _parse_date_loose(node.get(key), now)
+                    dt = _parse_date_loose(node.get(key), now, whole_value=True)
                     if dt:
                         out.append((dt, "the page's own %s" % key))
                 stack.extend(v for v in node.values() if isinstance(v, (dict, list)))
 
     for prop in _META_DATE_PROPS:
-        dt = _parse_date_loose(meta_content(html, prop), now)
+        dt = _parse_date_loose(meta_content(html, prop), now, whole_value=True)
         if dt:
             out.append((dt, "the page's %s tag" % prop))
 
     for raw in re.findall(r'<time[^>]+datetime=["\']([^"\']+)["\']', html, re.I)[:20]:
-        dt = _parse_date_loose(raw, now)
+        dt = _parse_date_loose(raw, now, whole_value=True)
         if dt:
             out.append((dt, "a date marked up on the page"))
 
@@ -2267,10 +2287,10 @@ NEWS_MIN_DATES = 2
 # is as likely to be a founding date as a post. On a page of dated items the
 # newest one is the signal; an old founding date loses to it by construction.
 _BARE_DATE_RE = re.compile(
-    r"(?:%s%s\s+%s{3,12}\.?%s\s+\d{4})|(?:%s{3,12}\.?\s+\d{1,2},?\s+\d{4})"
-    % (r"\d{1,2}", r"(?:\.|\s+de|\s+of)?", r"[^\W\d_]", r"(?:\s+de)?", r"[^\W\d_]")
+    r"(?:%s%s\s+%s{3,12}\.?%s%s[,،]?\s+\d{4})|(?:%s{3,12}\.?\s+\d{1,2},?\s+\d{4})"
+    % (r"\d{1,2}", r"(?:\.|\s+de|\s+of)?", r"[^\W\d_]", _PAIRED, r"(?:\s+de)?", r"[^\W\d_]")
     # 2026年12月7日 / 2026년 12월 7일
-    + r"|(?:\d{4}\s*[年년]\s*\d{1,2}\s*[月월]\s*\d{1,2})"
+    + r"|(?:\d{4}\s*[年년]\s*\d{1,2}\s*[月월]\s*\d{1,2}\s*[日일])"
     # Year first: 2026/12/07, 2026-12-07, "2026. 12. 7.". Not 2024.04.01 unlabelled:
     # on a releases page that is a version number.
     + r"|(?:(?<![\d.,/-])\d{4}(?:/\d{1,2}/\d{1,2}|-\d{2}-\d{2}|\.\s\d{1,2}\.\s\d{1,2}\.?)(?!\d))"
