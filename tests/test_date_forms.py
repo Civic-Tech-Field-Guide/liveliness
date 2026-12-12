@@ -243,3 +243,18 @@ def test_slash_release_tags_after_a_label_are_not_dates(text):
 def test_a_one_digit_slash_date_in_a_meta_tag_counts():
     html = '<meta property="article:modified_time" content="2026/12/7">'
     assert core.page_date_signals(html, {}, NOW, text="")
+
+
+@pytest.mark.parametrize("text", ["Published research on the 5 May 2026 election",
+                                  "Updated guidance from 3 March 2026 survey"])
+def test_a_label_counts_only_for_the_date_right_after_it(text):
+    assert core.page_date_signals("", {}, NOW, text=text) == []
+
+
+@pytest.mark.parametrize("text, want", [
+    ("Actualizado: miércoles, 16 de septiembre de 2026", "2026-09-16"),
+    ("Updated: Wednesday, 16th of September, 2026", "2026-09-16"),
+])
+def test_long_weekday_led_dates_keep_their_year(text, want):
+    got = [dt.strftime("%Y-%m-%d") for dt, _ in core.page_date_signals("", {}, NOW, text=text)]
+    assert want in got

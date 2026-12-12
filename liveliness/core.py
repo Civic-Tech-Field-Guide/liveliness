@@ -2183,7 +2183,7 @@ def _date_leads(text, dt):
     return bool(years) and int(years[0]) == dt.year
 
 _TEXT_DATE_RE = re.compile(
-    r"(%s)\s*[:：\-–]?\s*(?=((?:[^\w<\n|·•]{1,3}\s*)?(?:\d|%s)[^<\n|·•]{5,32}))" % (_DATE_LABELS, _L),
+    r"(%s)\s*[:：\-–]?\s*(?=((?:[^\w<\n|·•]{1,3}\s*)?(?:\d|%s)[^<\n|·•]{5,48}))" % (_DATE_LABELS, _L),
     re.I | re.U)
 
 
@@ -2234,8 +2234,11 @@ def page_date_signals(html, headers, now, text=None):
         # two labels get the same today-or-yesterday discard as an unlabelled date.
         # Those two also count only right before a date ("SNAPSHOT 7.DEC.2026"),
         # never a date somewhere in the sentence after them.
-        if dt and _GENERIC_LABEL.fullmatch(_clean(m.group(1))) and (
-                (now - dt).days < 2 or not _date_leads(m.group(2), dt)):
+        if dt and _GENERIC_LABEL.fullmatch(_clean(m.group(1))) and (now - dt).days < 2:
+            continue
+        # Any label counts only for a date right after it, never one later in
+        # the sentence ("Published research on the 5 May 2026 election").
+        if dt and not _date_leads(m.group(2), dt):
             continue
         if dt:
             out.append((dt, 'the page\'s "%s" line' % _clean(m.group(1)).lower()))
