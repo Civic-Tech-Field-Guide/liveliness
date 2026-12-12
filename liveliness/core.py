@@ -1997,8 +1997,8 @@ def _parse_date_loose(raw, now, whole_value=False):
     """
     A date from any of the shapes a page states one in, or None.
 
-    The first date written wins, whatever its shape: in a range or a line with
-    two dates ("16 September 2026 – 2026-09-20") the first is the one meant.
+    The first date written counts, whatever its shape: in a range or a line
+    with two dates ("16 September 2026 – 2026-09-20") the first is the one meant.
 
     whole_value says raw is a tag's whole value (a meta, time or ld+json date),
     where a dotted 2026.12.07 is a date; in running text it is more often a
@@ -2032,22 +2032,25 @@ def _parse_date_loose(raw, now, whole_value=False):
         if m.group(1).lower() in _MONTHS:
             found.append((m.start(), (int(m.group(3)), _MONTHS[m.group(1).lower()],
                                       int(m.group(2)))))
-    # The earliest date that is a real, past date. One that can't be read
-    # (05/06/2026, a 13th month) or lies ahead (an event) gives way to the next.
-    for _, ymd in sorted(found, key=lambda f: f[0]):
-        if not ymd:
-            continue
-        try:
-            dt = datetime(*ymd, tzinfo=timezone.utc)
-        except ValueError:
-            continue
-        if dt > now + timedelta(days=1) or dt.year < 2000:
-            continue
-        return dt
-    return None
+    # The earliest date written, and only that one. When it can't be read
+    # (05/06/2026, a 13th month) or lies ahead, the line gives no date: the
+    # next one may be the end of the same range, or an older date the label
+    # never introduced.
+    if not found:
+        return None
+    ymd = min(found, key=lambda f: f[0])[1]
+    if not ymd:
+        return None
+    try:
+        dt = datetime(*ymd, tzinfo=timezone.utc)
+    except ValueError:
+        return None
+    if dt > now + timedelta(days=1) or dt.year < 2000:
+        return None
+    return dt
 
 
-_YEAR_FIRST = (r"(?<![\d.,/-])(\d{4})"
+_YEAR_FIRST = (r"(?<![A-Za-z\d.,/-])(\d{4})"
                r"(?:/(\d{1,2})/(\d{1,2})|-(\d{2})-(\d{2})"
                r"|\.\s(\d{1,2})\.\s(\d{1,2})\.)"
                r"(?!\d)")
@@ -2174,7 +2177,7 @@ def _date_leads(text, dt):
     return bool(years) and int(years[0]) == dt.year
 
 _TEXT_DATE_RE = re.compile(
-    r"(%s)\s*[:：\-–]?\s*(?=((?:[(\[«\"'“—–-]\s*)?(?:\d|%s)[^<\n|·•]{5,32}))" % (_DATE_LABELS, _L),
+    r"(%s)\s*[:：\-–]?\s*(?=((?:[^\w<\n|·•]{1,3}\s*)?(?:\d|%s)[^<\n|·•]{5,32}))" % (_DATE_LABELS, _L),
     re.I | re.U)
 
 
@@ -2288,7 +2291,7 @@ _BARE_DATE_RE = re.compile(
     + r"|(?:\d{4}\s*[年년]\s*\d{1,2}\s*[月월]\s*\d{1,2}\s*[日일])"
     # Year first: 2026/12/07, 2026-12-07, "2026. 12. 7.". Not 2024.04.01 unlabelled:
     # on a releases page that is a version number.
-    + r"|(?:(?<![\d.,/-])\d{4}(?:/\d{1,2}/\d{1,2}|-\d{2}-\d{2}|\.\s\d{1,2}\.\s\d{1,2}\.)(?!\d))"
+    + r"|(?:(?<![A-Za-z\d.,/-])\d{4}(?:/\d{2}/\d{2}|-\d{2}-\d{2}|\.\s\d{1,2}\.\s\d{1,2}\.)(?!\d))"
     # Compact, the same separator on both sides: 7.DEC.2026, 07-Dec-2026, 7/dec/2026
     + r"|(?:(?<!\d)\d{1,2}\.[^\W\d_]{3,12}\.\d{4})"
     + r"|(?:(?<!\d)\d{1,2}-[^\W\d_]{3,12}-\d{4})"

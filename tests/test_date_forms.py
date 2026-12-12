@@ -203,19 +203,28 @@ def test_a_dotted_date_in_a_meta_tag_counts():
     assert core.page_date_signals(html, {}, NOW, text="")
 
 
-@pytest.mark.parametrize("raw, want", [
-    ("05/06/2026 - 7 December 2026", "2026-12-07"),
-    ("3/4/2026 2026-11-02", "2026-11-02"),
-    ("Event 20 Dec 2026, posted 2026-12-01", "2026-12-01"),
-    ("Updated 2026/13/01, 7 Dec 2026", "2026-12-07"),
-    ("Event 20 Dec 2026, posted 1 Dec 2026", "2026-12-01"),
-    ("December 25, 2026 and December 1, 2026", "2026-12-01"),
-    ("31 February 2026, 3 March 2026", "2026-03-03"),
+@pytest.mark.parametrize("raw", [
+    "05/06/2026 - 20/06/2026",
+    "Updated: 1 Mar 2027 / 7 Dec 2019",
+    "Event 20 Dec 2026, posted 1 Dec 2026",
 ])
-def test_an_unreadable_or_future_first_date_gives_way_to_the_next(raw, want):
-    assert day(raw) == want
+def test_an_unreadable_or_future_first_date_gives_no_date(raw):
+    assert day(raw) is None
 
 
 def test_sentences_ending_on_a_year_do_not_make_a_news_page():
     raw = core._BARE_DATE_RE.findall("Founded in 2019. 5. 10 members and in 2020. 3. 12 new")
+    assert [r for r in raw if core._parse_date_loose(r, NOW)] == []
+
+
+@pytest.mark.parametrize("text", ["Updated: *7 December 2026*", "Updated: ~7 Dec 2026",
+                                  "Updated: ‘7 Dec 2026’", "Updated: ⏱ 7 Dec 2026"])
+def test_any_short_punctuation_before_a_labelled_date(text):
+    assert core.page_date_signals("", {}, NOW, text=text)
+
+
+@pytest.mark.parametrize("items", ["Release 2024/10/2 and 2025/3/1 notes",
+                                   "v2024-10-21 and v2025-03-01"])
+def test_version_tags_do_not_make_a_news_page(items):
+    raw = core._BARE_DATE_RE.findall(items)
     assert [r for r in raw if core._parse_date_loose(r, NOW)] == []
