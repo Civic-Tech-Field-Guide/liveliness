@@ -4035,10 +4035,12 @@ def score_project(project, budget_s=None):
         html=homepage_html, text=homepage_text)
     if last_resorts and not parked:
         found = None
-        # The last resorts get the caller's budget, or LAST_RESORTS_S of their
-        # own when the caller gave none, so nothing can run past it unbounded.
+        # The last resorts get LAST_RESORTS_S of their own, cut shorter when the
+        # caller's budget runs out first. A large budget never lengthens them:
+        # a slow archive would otherwise take whatever the caller had left on
+        # every project.
         stage = time.monotonic() + LAST_RESORTS_S
-        lr_deadline = deadline if deadline is not None else stage
+        lr_deadline = stage if deadline is None else min(deadline, stage)
         # Where the homepage moved, worked out once for both last resorts.
         # The parked verdict is already settled above, and the last resorts
         # only run on a page that is not parked.

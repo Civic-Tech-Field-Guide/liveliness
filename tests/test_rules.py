@@ -1581,6 +1581,31 @@ def test_without_a_budget_the_last_resorts_get_forty_seconds(monkeypatch):
     assert before + 35 <= archive_d <= time.monotonic() + 41
 
 
+def test_a_large_budget_still_gives_the_last_resorts_forty_seconds_at_most(monkeypatch):
+    import time
+    from liveliness import core
+    _undated_live_site(monkeypatch, core)
+    got = []
+    monkeypatch.setattr(core, "sitemap_date", lambda u, now, deadline, **k: got.append(deadline))
+    monkeypatch.setattr(core, "wayback_change_date", lambda u, now, deadline, **k: got.append(deadline))
+    core.score_project(Project(name="x", website="https://x.org/"), budget_s=110)
+    assert len(got) == 2
+    # The archive stops at 40 seconds from the start of the last resorts, not 110.
+    assert got[1] <= time.monotonic() + 41
+
+
+def test_a_small_budget_still_cuts_the_last_resorts_short(monkeypatch):
+    import time
+    from liveliness import core
+    _undated_live_site(monkeypatch, core)
+    got = []
+    monkeypatch.setattr(core, "sitemap_date", lambda u, now, deadline, **k: got.append(deadline))
+    monkeypatch.setattr(core, "wayback_change_date", lambda u, now, deadline, **k: got.append(deadline))
+    before = time.monotonic()
+    core.score_project(Project(name="x", website="https://x.org/"), budget_s=5)
+    assert got and all(d <= before + 5.5 for d in got)
+
+
 def test_a_page_alternating_between_two_versions_dates_nothing(monkeypatch):
     from liveliness import core
     now = _now()
