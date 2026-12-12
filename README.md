@@ -105,7 +105,7 @@ The resolution rate looks at the 20 most recently updated issues and pull reques
 
 ### Pages
 
-On the homepage, these count as dates the page gives for itself: schema.org `dateModified` and `datePublished`, common date meta tags, `time` elements, and labeled lines such as "Last updated: 20 March 2026" in the directory's main languages. The server's `Last-Modified` header counts only if it is at least two days old, because a page generated on each request reports the request time.
+On the homepage, these count as dates the page gives for itself: schema.org `dateModified` and `datePublished`, common date meta tags, `time` elements, and labeled lines such as "Last updated: 20 March 2026" in the directory's main languages, including Russian, Ukrainian, Chinese, Japanese, Korean and Arabic. The scorer reads compact dates such as "7.DEC.2026", year-first dates such as "2026/12/07" and "2026年12月7日", and Arabic-Indic and full-width digits. The server's `Last-Modified` header counts only if it is at least two days old, because a page generated on each request reports the request time.
 
 A news page counts when it lists at least two different dates. The scorer follows only links on the same site, prefers blog and news pages over events pages, skips links to files, and only considers link text of three words or fewer. The link words cover the directory's main languages, for example noticias, actualités, berita, habari and お知らせ. An unlabeled date of today or yesterday is ignored, because many news templates print the current date in the header.
 

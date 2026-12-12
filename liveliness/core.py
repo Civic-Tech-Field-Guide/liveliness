@@ -1891,6 +1891,26 @@ _MONTH_NAMES = {
         "desember joulukuu Aralık aralik decembrie desembre",
 }
 
+# Russian and Ukrainian, in the nominative and in the genitive a date uses
+# ("7 декабря"). Cyrillic "листопада" is November in Ukrainian only; the
+# Latin-script "listopad" that clashes between Polish and Croatian stays out.
+_CYRILLIC_MONTH_NAMES = {
+    1:  "январь января січень січня",
+    2:  "февраль февраля лютий лютого",
+    3:  "март марта березень березня",
+    4:  "апрель апреля квітень квітня",
+    5:  "май мая травень травня",
+    6:  "июнь июня червень червня",
+    7:  "июль июля липень липня",
+    8:  "август августа серпень серпня",
+    9:  "сентябрь сентября вересень вересня",
+    10: "октябрь октября жовтень жовтня",
+    11: "ноябрь ноября листопад листопада",
+    12: "декабрь декабря грудень грудня",
+}
+for _i, _names in _CYRILLIC_MONTH_NAMES.items():
+    _MONTH_NAMES[_i] += " " + _names
+
 _MONTHS = {}
 for _i, _names in _MONTH_NAMES.items():
     for _n in _names.split():
@@ -1917,9 +1937,37 @@ for _abbr, _i in {"jan": 1, "feb": 2, "mar": 3, "apr": 4, "may": 5, "jun": 6,
                   "nov": 11, "dec": 12}.items():
     _MONTHS[_abbr] = _i
 
+# Arabic: the Egyptian and Gulf names, the Maghreb ones, and the Levantine
+# single-word ones, with and without the hamza. Added after the abbreviations
+# above because Arabic does not shorten its month names. Levantine "تشرين" and
+# "كانون" each name two months (the first and second Tishreen, Kanun) and only
+# the word after them tells which, so they stay out; "آب" is too short to tell
+# from an ordinary word.
+_ARABIC_MONTH_NAMES = {
+    1:  "يناير جانفي",
+    2:  "فبراير فيفري شباط",
+    3:  "مارس آذار اذار",
+    4:  "أبريل ابريل إبريل أفريل افريل نيسان",
+    5:  "مايو ماي أيار ايار",
+    6:  "يونيو يونيه جوان حزيران",
+    7:  "يوليو يوليه جويلية تموز",
+    8:  "أغسطس اغسطس أوت اوت",
+    9:  "سبتمبر أيلول ايلول",
+    10: "أكتوبر اكتوبر",
+    11: "نوفمبر",
+    12: "ديسمبر",
+}
+for _i, _names in _ARABIC_MONTH_NAMES.items():
+    for _n in _names.split():
+        _MONTHS[_n] = _i
+
 # A wrong month is worse than no month, so the table is checked at import rather
 # than trusted. Anything that would resolve two ways is a bug in the lists above.
-assert len(_MONTHS) == len(set(_MONTHS)), "duplicate month key"
+_claims = {}
+for _i, _names in list(_MONTH_NAMES.items()) + list(_ARABIC_MONTH_NAMES.items()):
+    for _n in _names.split():
+        _claims.setdefault(_n.lower(), set()).add(_i)
+assert all(len(v) == 1 for v in _claims.values()), "a month name claimed by two months"
 
 # Any Unicode letter, so "février", "März" and "Ağustos" are month names rather
 # than gibberish. [A-Za-z] silently truncated every accented name to the run of
@@ -1932,6 +1980,10 @@ _L = r"[^\W\d_]"
 _DAY = r"(\d{1,2})(?:\.|st|nd|rd|th|er|º|°|ª)?"
 # "16 de septiembre de 2026", "16 di settembre", "16th of March".
 _OF = r"(?:\s+(?:de|di|of|d'))?"
+# Between the parts: spaces, or the dot, hyphen or slash of a compact date
+# ("7.DEC.2026", "07-Dec-2026"), or nothing after a dot the day or the month
+# already took.
+_SEP = r"(?:\s*[-/.]\s*|\s+|(?<=\.))"
 
 
 def _parse_date_loose(raw, now):
@@ -1945,12 +1997,15 @@ def _parse_date_loose(raw, now):
     if not s:
         return None
 
-    m = re.search(r"(\d{4})-(\d{2})-(\d{2})", s)                       # ISO
+    m = (re.search(r"(\d{4})-(\d{2})-(\d{2})", s)                     # ISO
+         # 2026年12月7日 / 2026년 12월 7일
+         or re.search(r"(\d{4})\s*[年년]\s*(\d{1,2})\s*[月월]\s*(\d{1,2})", s))
     if m:
         y, mo, d = (int(g) for g in m.groups())
     else:
-        # 20 March 2026 / 16. September 2026 / 16 de septiembre de 2026
-        m = re.search(r"%s%s\s+(%s{3,12})\.?%s\s+(\d{4})" % (_DAY, _OF, _L, _OF), s, re.U)
+        # 20 March 2026 / 16. September 2026 / 16 de septiembre de 2026 / 7.DEC.2026
+        m = re.search(r"%s%s%s(%s{3,12})\.?%s%s(\d{4})" % (_DAY, _OF, _SEP, _L, _OF, _SEP),
+                      s, re.U)
         if m and m.group(2).lower() in _MONTHS:
             d, mo, y = int(m.group(1)), _MONTHS[m.group(2).lower()], int(m.group(3))
         else:
@@ -1985,6 +2040,13 @@ def _parse_numeric_date(s):
     one returns None, which leaves the listing exactly where it would have been
     before any of this existed.
     """
+    # Year first: 2026/12/07, 2026.12.7, "2026. 12. 7.". No country writes the
+    # day before the month after a leading year, so this order is safe.
+    m = re.search(r"(?<!\d)(\d{4})\s*[./-]\s*(\d{1,2})\s*[./-]\s*(\d{1,2})(?!\d)", s)
+    if m:
+        y, mo, d = (int(g) for g in m.groups())
+        return (y, mo, d) if 1 <= mo <= 12 else None
+
     m = re.search(r"\b(\d{1,2})\.(\d{1,2})\.(\d{4})\b", s)
     if m:
         d, mo, y = (int(g) for g in m.groups())
@@ -2032,10 +2094,18 @@ _DATE_LABELS = "|".join([
     r"p[äa]ivitetty", r"julkaistu",
     r"son\s+g[üu]ncelleme", r"g[üu]ncellendi", r"yay[ıi]nland[ıi]",
     r"ultima\s+actualizare", r"actualizat", r"publicat",
+    r"snapshot\s+date", r"snapshot",
+    r"последнее\s+обновление", r"дата\s+публикации", r"обновлено", r"опубликовано",
+    r"останнє\s+оновлення", r"дата\s+публікації", r"оновлено", r"опубліковано",
+    r"更新时间", r"更新時間", r"更新日期", r"发布时间", r"發布時間", r"发布日期",
+    r"發佈日期", r"发布于", r"發佈於", r"更新于", r"更新於",
+    r"最終更新日", r"最終更新", r"更新日", r"公開日", r"投稿日",
+    r"최종\s*수정일", r"수정일", r"게시일", r"작성일", r"등록일", r"업데이트",
+    r"آخر\s+تحديث", r"تاريخ\s+النشر", r"نشر\s+في", r"تم\s+التحديث",
 ])
 
 _TEXT_DATE_RE = re.compile(
-    r"(%s)\s*[:\-–]?\s*(?=([0-9%s][^<\n|·•]{5,32}))" % (_DATE_LABELS, _L[1:-1]),
+    r"(%s)\s*[:：\-–]?\s*(?=([\d%s][^<\n|·•]{5,32}))" % (_DATE_LABELS, _L[1:-1]),
     re.I | re.U)
 
 
