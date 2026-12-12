@@ -23,7 +23,7 @@ def day(s):
     ("2026/12/07", "2026-12-07"),
     ("2026.12.07", "2026-12-07"),
     ("2026. 12. 7.", "2026-12-07"),
-    ("2026-12-7", "2026-12-07"),
+    ("2026/12/7", "2026-12-07"),
     # Chinese and Japanese, Korean.
     ("2026年12月7日", "2026-12-07"),
     ("２０２６年１２月７日", "2026-12-07"),
@@ -60,6 +60,9 @@ def test_reads(raw, want):
     "Jun 5/Dec 2026",
     # Version numbers.
     "PyCharm 2023.3.1 released",
+    "Build 2024-10-2",
+    "Chapter 3.May 2026",
+    "See 1.5.Mar 2026",
     "Version 2024.10.2",
 ])
 
@@ -133,4 +136,15 @@ def test_snapshot_needs_the_date_right_after_it():
 
 def test_calver_releases_do_not_make_a_news_page():
     raw = core._BARE_DATE_RE.findall("Ubuntu 2024.04.01 release, pip 2024.10.12 out")
+    assert [r for r in raw if core._parse_date_loose(r, NOW)] == []
+
+
+@pytest.mark.parametrize("text", ["Snapshot: December 7, 2026", "Snapshot 7 December 2026",
+                                  "Snapshot: November 30, 2026"])
+def test_snapshot_reads_long_form_dates(text):
+    assert core.page_date_signals("", {}, NOW, text=text)
+
+
+def test_hyphenated_build_tags_do_not_make_a_news_page():
+    raw = core._BARE_DATE_RE.findall("Release 2024-10-2 and 2025-3-1 notes")
     assert [r for r in raw if core._parse_date_loose(r, NOW)] == []

@@ -1985,8 +1985,10 @@ _OF = r"(?:\s+(?:de|di|of|d'))?"
 # also stands between the month and the year ("07-Dec-2026"): alone, it is a
 # range ("Mar 3-Dec 2025", "Jan 2024 - Mar 2025"), and reading across it would
 # make a date nobody wrote.
-_SEP_DAY = r"(?:(?P<sep>[-/])|\s+|\.|(?<=\.))"
-_SEP_YEAR = r"(?(sep)(?P=sep)|(?:\s+|\.|(?<=\.)))"
+# A month joined to the day by a dot needs a dot before the year too
+# (7.DEC.2026), so a numbered heading ("Chapter 3.May 2026") is not a date.
+_SEP_DAY = r"(?:(?P<sep>[-/.])|\s+|(?P<dot>(?<=\.)))"
+_SEP_YEAR = r"(?(sep)(?P=sep)|(?(dot)(?:\.|(?<=\.))|\s+))"
 
 
 def _parse_date_loose(raw, now):
@@ -2007,11 +2009,12 @@ def _parse_date_loose(raw, now):
         y, mo, d = (int(g) for g in m.groups())
     else:
         # 20 March 2026 / 16. September 2026 / 16 de septiembre de 2026 / 7.DEC.2026
-        # Groups: 1 the day, 2 the hyphen or slash, 3 the month, 4 the year.
+        # Groups: 1 the day, 2 the separator, 3 the empty dot marker, 4 the
+        # month, 5 the year.
         m = re.search(r"(?<!\d)%s%s%s(%s{3,12})\.?%s%s(\d{4})"
                       % (_DAY, _OF, _SEP_DAY, _L, _OF, _SEP_YEAR), s, re.U)
-        if m and m.group(3).lower() in _MONTHS:
-            d, mo, y = int(m.group(1)), _MONTHS[m.group(3).lower()], int(m.group(4))
+        if m and m.group(4).lower() in _MONTHS:
+            d, mo, y = int(m.group(1)), _MONTHS[m.group(4).lower()], int(m.group(5))
         else:
             m = re.search(r"(%s{3,12})\.?\s+(\d{1,2}),?\s+(\d{4})" % _L, s, re.U)  # March 20, 2026
             if m and m.group(1).lower() in _MONTHS:
@@ -2031,7 +2034,8 @@ def _parse_date_loose(raw, now):
 
 
 _YEAR_FIRST = (r"(?<![\d.,/-])(\d{4})"
-               r"(?:[/-](\d{1,2})[/-](\d{1,2})|\.(\d{2})\.(\d{2})|\.\s(\d{1,2})\.\s(\d{1,2})\.?)"
+               r"(?:/(\d{1,2})/(\d{1,2})|-(\d{2})-(\d{2})|\.(\d{2})\.(\d{2})"
+               r"|\.\s(\d{1,2})\.\s(\d{1,2})\.?)"
                r"(?!\d)")
 
 
@@ -2120,6 +2124,10 @@ _DATE_LABELS = "|".join([
 ])
 
 _GENERIC_LABEL = re.compile(r"snapshot|업데이트", re.I)
+# How far into the text after a generic label its date must fall: enough for
+# "30 septiembre de 2026" or "December 7, 2026", too short to reach past a
+# word or two into a later date ("Snapshot 2019 report, 7 Dec 2026").
+_DATE_HEAD = 22
 
 _TEXT_DATE_RE = re.compile(
     r"(%s)\s*[:：\-–]?\s*(?=((?:\d|%s)[^<\n|·•]{5,32}))" % (_DATE_LABELS, _L),
@@ -2174,7 +2182,7 @@ def page_date_signals(html, headers, now, text=None):
         # Those two also count only right before a date ("SNAPSHOT 7.DEC.2026"),
         # never a date somewhere in the sentence after them.
         if dt and _GENERIC_LABEL.fullmatch(_clean(m.group(1))) and (
-                (now - dt).days < 2 or _parse_date_loose(m.group(2)[:14], now) != dt):
+                (now - dt).days < 2 or _parse_date_loose(m.group(2)[:_DATE_HEAD], now) != dt):
             continue
         if dt:
             out.append((dt, 'the page\'s "%s" line' % _clean(m.group(1)).lower()))
@@ -2236,7 +2244,7 @@ _BARE_DATE_RE = re.compile(
     + r"|(?:\d{4}\s*[年년]\s*\d{1,2}\s*[月월]\s*\d{1,2})"
     # Year first: 2026/12/07, 2026-12-07, "2026. 12. 7.". Not 2024.04.01 unlabelled:
     # on a releases page that is a version number.
-    + r"|(?:(?<![\d.,/-])\d{4}(?:[/-]\d{1,2}[/-]\d{1,2}|\.\s\d{1,2}\.\s\d{1,2}\.?)(?!\d))"
+    + r"|(?:(?<![\d.,/-])\d{4}(?:/\d{1,2}/\d{1,2}|-\d{2}-\d{2}|\.\s\d{1,2}\.\s\d{1,2}\.?)(?!\d))"
     # Compact, the same separator on both sides: 7.DEC.2026, 07-Dec-2026, 7/dec/2026
     + r"|(?:(?<!\d)\d{1,2}\.[^\W\d_]{3,12}\.\d{4})"
     + r"|(?:(?<!\d)\d{1,2}-[^\W\d_]{3,12}-\d{4})"
