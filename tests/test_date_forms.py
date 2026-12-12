@@ -87,6 +87,9 @@ def test_day_first_ranges_keep_their_first_date(raw, want):
     ("Обновлено: 7 декабря 2026", "2026-12-07"),
     ("Оновлено 7 грудня 2026", "2026-12-07"),
     ("آخر تحديث: ٧ ديسمبر ٢٠٢٦", "2026-12-07"),
+    ("更新日時：2026年12月1日", "2026-12-01"),
+    ("最終更新日時：2026年12月1日", "2026-12-01"),
+    ("更新日時 2026/12/01", "2026-12-01"),
 ])
 def test_labelled_page_dates(text, want):
     got = [dt.strftime("%Y-%m-%d") for dt, _ in core.page_date_signals("", {}, NOW, text=text)]
@@ -118,4 +121,16 @@ def test_snapshot_counts_only_right_before_a_date():
 
 def test_version_numbers_do_not_make_a_news_page():
     raw = core._BARE_DATE_RE.findall("Release 2024.10.2 and 2025.3.1 notes")
+    assert [r for r in raw if core._parse_date_loose(r, NOW)] == []
+
+
+def test_snapshot_needs_the_date_right_after_it():
+    for text in ["Snapshot 2019 report, 7 Dec 2026",
+                 "Snapshot 2019: data from 3 March 2025"]:
+        got = core.page_date_signals("", {}, NOW, text=text)
+        assert not [l for _, l in got if "snapshot" in l]
+
+
+def test_calver_releases_do_not_make_a_news_page():
+    raw = core._BARE_DATE_RE.findall("Ubuntu 2024.04.01 release, pip 2024.10.12 out")
     assert [r for r in raw if core._parse_date_loose(r, NOW)] == []

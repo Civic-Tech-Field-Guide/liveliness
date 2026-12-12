@@ -2113,7 +2113,8 @@ _DATE_LABELS = "|".join([
     r"останнє\s+оновлення", r"дата\s+публікації", r"оновлено", r"опубліковано",
     r"更新时间", r"更新時間", r"更新日期", r"发布时间", r"發布時間", r"发布日期",
     r"發佈日期", r"发布于", r"發佈於", r"更新于", r"更新於",
-    r"最終更新日", r"最終更新", r"更新日", r"公開日", r"投稿日",
+    r"最終更新日時", r"最終更新日", r"最終更新", r"更新日時", r"更新日", r"公開日時",
+    r"公開日", r"投稿日時", r"投稿日",
     r"최종\s*수정일", r"수정일", r"게시일", r"작성일", r"등록일", r"업데이트",
     r"آخر\s+تحديث", r"تاريخ\s+النشر", r"نشر\s+في", r"تم\s+التحديث",
 ])
@@ -2121,7 +2122,7 @@ _DATE_LABELS = "|".join([
 _GENERIC_LABEL = re.compile(r"snapshot|업데이트", re.I)
 
 _TEXT_DATE_RE = re.compile(
-    r"(%s)\s*[:：\-–]?\s*(?=([\d%s][^<\n|·•]{5,32}))" % (_DATE_LABELS, _L[1:-1]),
+    r"(%s)\s*[:：\-–]?\s*(?=((?:\d|%s)[^<\n|·•]{5,32}))" % (_DATE_LABELS, _L),
     re.I | re.U)
 
 
@@ -2173,7 +2174,7 @@ def page_date_signals(html, headers, now, text=None):
         # Those two also count only right before a date ("SNAPSHOT 7.DEC.2026"),
         # never a date somewhere in the sentence after them.
         if dt and _GENERIC_LABEL.fullmatch(_clean(m.group(1))) and (
-                (now - dt).days < 2 or not m.group(2)[:1].isdigit()):
+                (now - dt).days < 2 or _parse_date_loose(m.group(2)[:14], now) != dt):
             continue
         if dt:
             out.append((dt, 'the page\'s "%s" line' % _clean(m.group(1)).lower()))
@@ -2233,8 +2234,9 @@ _BARE_DATE_RE = re.compile(
     % (r"\d{1,2}", r"(?:\.|\s+de|\s+of)?", r"[^\W\d_]", r"(?:\s+de)?", r"[^\W\d_]")
     # 2026年12月7日 / 2026년 12월 7일
     + r"|(?:\d{4}\s*[年년]\s*\d{1,2}\s*[月월]\s*\d{1,2})"
-    # Year first: 2026/12/07, 2026-12-07, 2026.12.07, "2026. 12. 7."
-    + r"|(?:(?<![\d.,/-])\d{4}(?:[/-]\d{1,2}[/-]\d{1,2}|\.\d{2}\.\d{2}|\.\s\d{1,2}\.\s\d{1,2}\.?)(?!\d))"
+    # Year first: 2026/12/07, 2026-12-07, "2026. 12. 7.". Not 2024.04.01 unlabelled:
+    # on a releases page that is a version number.
+    + r"|(?:(?<![\d.,/-])\d{4}(?:[/-]\d{1,2}[/-]\d{1,2}|\.\s\d{1,2}\.\s\d{1,2}\.?)(?!\d))"
     # Compact, the same separator on both sides: 7.DEC.2026, 07-Dec-2026, 7/dec/2026
     + r"|(?:(?<!\d)\d{1,2}\.[^\W\d_]{3,12}\.\d{4})"
     + r"|(?:(?<!\d)\d{1,2}-[^\W\d_]{3,12}-\d{4})"
