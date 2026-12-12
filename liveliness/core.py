@@ -2167,27 +2167,47 @@ _WEEKDAYS = {"monday", "tuesday", "wednesday", "thursday", "friday", "saturday",
              "montag", "dienstag", "mittwoch", "donnerstag", "freitag", "samstag", "sonntag",
              "segunda", "terça", "quarta", "quinta", "sexta",
              "lunedì", "martedì", "mercoledì", "giovedì", "venerdì", "sabato", "domenica",
-             "maandag", "dinsdag", "woensdag", "donderdag", "vrijdag", "zaterdag", "zondag"}
+             "maandag", "dinsdag", "woensdag", "donderdag", "vrijdag", "zaterdag", "zondag",
+             "lun", "mié", "mer", "jeu", "ven", "sam", "dim", "mo", "di", "mi", "do",
+             "fr", "sa", "so", "seg", "ter", "qua", "qui", "sex", "sáb", "dom",
+             "gio", "sab", "ma", "wo", "vr", "za", "zo",
+             # Arabic, Russian, Ukrainian
+             "الأحد", "الاثنين", "الإثنين", "الثلاثاء", "الأربعاء", "الخميس", "الجمعة", "السبت",
+             "понедельник", "вторник", "среда", "четверг", "пятница", "суббота", "воскресенье",
+             "пн", "вт", "ср", "чт", "пт", "сб", "вс",
+             "понеділок", "вівторок", "середа", "четвер", "пʼятниця", "п'ятниця", "субота",
+             "неділя", "нд"}
+
+
+# Words that may stand between a label and its date: a connector ("on", "am",
+# "den") or the start of a byline ("by Jane Doe, 3 March 2026").
+_LEAD_WORDS = {"on", "am", "den", "le", "el", "em", "il", "op", "pada", "at", "de", "du",
+               "by", "von", "par", "por", "door", "di", "da", "från", "af"}
+
+
+def _points_at_date(text):
+    """
+    False when a plain word follows the label, so any date further on belongs
+    to the sentence rather than the page. A month, weekday, connector or byline
+    may come first.
+    """
+    first = re.match(r"[^\W\d_]+", re.sub(r"^[^\w]+", "", text), re.U)
+    if not first:
+        return True
+    w = first.group(0).lower()
+    return w in _MONTHS or w in _WEEKDAYS or w in _LEAD_WORDS
 
 
 def _date_leads(text, dt):
     """
-    True when the text after a label opens with its date: a number or a
+    True when the text after a generic label opens with its date: a number or a
     month name first, and no other year ahead of the date's own. "Snapshot
     2019 report, 7 Dec 2026" and "Snapshot of the network, 3 March 2019" fail.
     """
     text = re.sub(r"^[^\w]+", "", text)
-    # A byline ("by Jane Doe, 3 March 2026") or a connector word ("on", "am",
-    # "den") may stand between the label and its date.
-    text = re.sub(r"^(?:by|von|par|por|door|di|da)\s[^,\d]{1,40},\s*", "", text, flags=re.I)
-    text = re.sub(r"^(?:on|am|den|le|el|em|il|op|pada|at|el día|le jour)\s+", "", text, flags=re.I)
     first = re.match(r"[^\W\d_]+", text, re.U)
-    # A weekday in any language: a word other than a month, followed by a
-    # comma or straight by the day ("Wednesday, December 7", "Samstag 7.").
-    if first and (first.group(0).lower() in _WEEKDAYS or (
-            first.group(0).lower() not in _MONTHS
-            and re.match(r",|\s+\d", text[first.end():]))):
-        text = text[first.end():].lstrip(", ")
+    if first and first.group(0).lower() in _WEEKDAYS:
+        text = re.sub(r"^[.,،\s]+", "", text[first.end():])
         first = re.match(r"[^\W\d_]+", text, re.U)
     if not (text[:1].isdigit() or (first and first.group(0).lower() in _MONTHS)):
         return False
@@ -2246,11 +2266,12 @@ def page_date_signals(html, headers, now, text=None):
         # two labels get the same today-or-yesterday discard as an unlabelled date.
         # Those two also count only right before a date ("SNAPSHOT 7.DEC.2026"),
         # never a date somewhere in the sentence after them.
-        if dt and _GENERIC_LABEL.fullmatch(_clean(m.group(1))) and (now - dt).days < 2:
+        generic = _GENERIC_LABEL.fullmatch(_clean(m.group(1)))
+        if dt and generic and ((now - dt).days < 2 or not _date_leads(m.group(2), dt)):
             continue
-        # Any label counts only for a date right after it, never one later in
-        # the sentence ("Published research on the 5 May 2026 election").
-        if dt and not _date_leads(m.group(2), dt):
+        # Any other label counts unless a plain word follows it ("Published
+        # research on the 5 May 2026 election").
+        if dt and not generic and not _points_at_date(m.group(2)):
             continue
         if dt:
             out.append((dt, 'the page\'s "%s" line' % _clean(m.group(1)).lower()))

@@ -274,3 +274,28 @@ def test_long_weekday_led_dates_keep_their_year(text, want):
 def test_connectors_bylines_and_weekdays_before_a_labelled_date(text, want):
     got = [dt.strftime("%Y-%m-%d") for dt, _ in core.page_date_signals("", {}, NOW, text=text)]
     assert want in got
+
+
+@pytest.mark.parametrize("text, want", [
+    ("Updated Tues., Dec. 7, 2026", "2026-12-07"),
+    ("Updated: Mo., 30.11.2026", "2026-11-30"),
+    ("Actualizado: lun., 30 nov. 2026", "2026-11-30"),
+    ("Mis à jour : lun. 30 nov. 2026", "2026-11-30"),
+    ("Posted by Jane Smith on 30 Nov 2026", "2026-11-30"),
+    ("Published by Admin on November 30, 2026", "2026-11-30"),
+    ("آخر تحديث: الأحد، ٧ ديسمبر ٢٠٢٦", "2026-12-07"),
+])
+def test_dotted_weekdays_bylines_and_arabic_weekdays(text, want):
+    got = [dt.strftime("%Y-%m-%d") for dt, _ in core.page_date_signals("", {}, NOW, text=text)]
+    assert want in got
+
+
+@pytest.mark.parametrize("text", ["Published research, 5 May 2026 election",
+                                  "Updated report 3 March 2026 survey"])
+def test_a_plain_word_after_the_label_keeps_its_date_out(text):
+    assert core.page_date_signals("", {}, NOW, text=text) == []
+
+
+@pytest.mark.parametrize("text", ["Snapshot: Tues., Dec. 7, 2026", "Snapshot: الأحد، ٧ ديسمبر ٢٠٢٦"])
+def test_snapshot_after_a_dotted_or_arabic_weekday(text):
+    assert core.page_date_signals("", {}, NOW, text=text)
