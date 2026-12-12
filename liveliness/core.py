@@ -2181,6 +2181,14 @@ _WEEKDAYS = {"monday", "tuesday", "wednesday", "thursday", "friday", "saturday",
              "lun", "mié", "mer", "jeu", "ven", "sam", "dim", "mo", "di", "mi", "do",
              "fr", "sa", "so", "seg", "ter", "qua", "qui", "sex", "sáb", "dom",
              "gio", "sab", "ma", "wo", "vr", "za", "zo",
+             # Norwegian, Danish, Swedish, Finnish, Romanian, Turkish, Indonesian, Polish
+             "mandag", "tirsdag", "onsdag", "torsdag", "fredag", "lørdag", "søndag",
+             "måndag", "tisdag", "lördag", "söndag",
+             "maanantai", "tiistai", "keskiviikko", "torstai", "perjantai", "lauantai", "sunnuntai",
+             "luni", "marți", "marti", "miercuri", "joi", "vineri", "sâmbătă", "sambata", "duminică", "duminica",
+             "pazartesi", "salı", "çarşamba", "perşembe", "cuma", "cumartesi", "pazar",
+             "senin", "selasa", "rabu", "kamis", "jumat", "sabtu", "minggu",
+             "poniedziałek", "wtorek", "środa", "czwartek", "piątek", "sobota", "niedziela",
              # Arabic, Russian, Ukrainian
              "الأحد", "الاثنين", "الإثنين", "الثلاثاء", "الأربعاء", "الخميس", "الجمعة", "السبت",
              "понедельник", "вторник", "среда", "четверг", "пятница", "суббота", "воскресенье",
@@ -2191,11 +2199,12 @@ _WEEKDAYS = {"monday", "tuesday", "wednesday", "thursday", "friday", "saturday",
 
 # Words that may stand between a label and its date.
 _LEAD_WORDS = {"on", "am", "den", "le", "el", "em", "il", "op", "pada", "at", "de", "du",
-               "by", "von", "par", "por", "door", "di", "da", "från", "af", "في", "в", "о"}
+               "by", "von", "par", "por", "door", "di", "da", "från", "af", "في", "в", "о",
+               "as", "of", "in", "per", "ca", "approx", "since", "seit", "desde", "depuis"}
 
 
 def _points_at_date(text):
-    first = re.match(r"[^\W\d_]+", text, re.U)
+    first = re.match(r"[^\W\d_]+", re.sub(r"^[^\w]+", "", text), re.U)
     if not first:
         return True
     w = first.group(0).lower()

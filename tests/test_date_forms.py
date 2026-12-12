@@ -321,3 +321,24 @@ def test_a_spanish_time_after_an_ambiguous_date_is_not_a_range():
                                   "Publications: Annual report, 3 March 2026"])
 def test_prose_after_a_label_is_not_the_page_date(text):
     assert core.page_date_signals("", {}, NOW, text=text) == []
+
+
+@pytest.mark.parametrize("text, want", [
+    ("Oppdatert: mandag 7. desember 2026", "2026-12-07"),
+    ("Uppdaterad: måndag 7 december 2026", "2026-12-07"),
+    ("Päivitetty: maanantai 7.12.2026", "2026-12-07"),
+    ("Opdateret: mandag den 7. december 2026", "2026-12-07"),
+    ("Actualizat: luni, 7 decembrie 2026", "2026-12-07"),
+    ("Son güncelleme: Pazartesi, 7 Aralık 2026", "2026-12-07"),
+    ("Last updated as of December 7, 2026", "2026-12-07"),
+    ("Published in Blog on 30 Nov 2026", "2026-11-30"),
+])
+def test_more_weekdays_and_connectors_before_a_labelled_date(text, want):
+    got = [dt.strftime("%Y-%m-%d") for dt, _ in core.page_date_signals("", {}, NOW, text=text)]
+    assert want in got
+
+
+@pytest.mark.parametrize("text", ["Published: (annual report covering 3 March 2026)",
+                                  "Updated: “we refreshed the map for 30 Nov 2026”"])
+def test_prose_in_brackets_or_quotes_after_a_label(text):
+    assert core.page_date_signals("", {}, NOW, text=text) == []
