@@ -1891,22 +1891,22 @@ _MONTH_NAMES = {
         "desember joulukuu Aralık aralik decembrie desembre",
 }
 
-# Russian and Ukrainian, in the nominative and in the genitive a date uses
-# ("7 декабря"). Cyrillic "листопада" is November in Ukrainian only; the
+# Russian and Ukrainian, in the nominative, in the genitive a date uses
+# ("7 декабря"), and in their usual abbreviations ("нояб.", "лист."). Cyrillic "листопада" is November in Ukrainian only; the
 # Latin-script "listopad" that clashes between Polish and Croatian stays out.
 _CYRILLIC_MONTH_NAMES = {
-    1:  "январь января січень січня",
-    2:  "февраль февраля лютий лютого",
-    3:  "март марта березень березня",
-    4:  "апрель апреля квітень квітня",
-    5:  "май мая травень травня",
-    6:  "июнь июня червень червня",
+    1:  "январь января січень січня січ",
+    2:  "февраль февраля февр лютий лютого лют",
+    3:  "март марта березень березня берез",
+    4:  "апрель апреля квітень квітня квіт",
+    5:  "май мая травень травня трав",
+    6:  "июнь июня червень червня черв",
     7:  "июль июля липень липня",
-    8:  "август августа серпень серпня",
-    9:  "сентябрь сентября вересень вересня",
-    10: "октябрь октября жовтень жовтня",
-    11: "ноябрь ноября листопад листопада",
-    12: "декабрь декабря грудень грудня",
+    8:  "август августа серпень серпня серп",
+    9:  "сентябрь сентября сент вересень вересня верес",
+    10: "октябрь октября жовтень жовтня жовт",
+    11: "ноябрь ноября нояб листопад листопада лист",
+    12: "декабрь декабря грудень грудня груд",
 }
 for _i, _names in _CYRILLIC_MONTH_NAMES.items():
     _MONTH_NAMES[_i] += " " + _names
@@ -2028,12 +2028,10 @@ def _parse_date_loose(raw, now, whole_value=False):
         if m.group(4).lower() in _MONTHS:
             found.append((m.start(), (int(m.group(5)), _MONTHS[m.group(4).lower()],
                                       int(m.group(1)))))
-            break
     for m in re.finditer(r"(%s{3,12})\.?\s+(\d{1,2}),?\s+(\d{4})" % _L, s, re.U):  # March 20, 2026
         if m.group(1).lower() in _MONTHS:
             found.append((m.start(), (int(m.group(3)), _MONTHS[m.group(1).lower()],
                                       int(m.group(2)))))
-            break
     # The earliest date that is a real, past date. One that can't be read
     # (05/06/2026, a 13th month) or lies ahead (an event) gives way to the next.
     for _, ymd in sorted(found, key=lambda f: f[0]):
@@ -2051,7 +2049,7 @@ def _parse_date_loose(raw, now, whole_value=False):
 
 _YEAR_FIRST = (r"(?<![\d.,/-])(\d{4})"
                r"(?:/(\d{1,2})/(\d{1,2})|-(\d{2})-(\d{2})"
-               r"|\.\s(\d{1,2})\.\s(\d{1,2})\.?)"
+               r"|\.\s(\d{1,2})\.\s(\d{1,2})\.)"
                r"(?!\d)")
 
 
@@ -2084,8 +2082,7 @@ def _numeric_candidates(s, whole_value=False):
     # day before the month after a leading year, so this order is safe. The year
     # must not follow another date's separator, or "01.09.2026 - 05.10.2026"
     # would read its first year as the start of a year-first date.
-    m = re.search(_YEAR_FIRST, s)
-    if m:
+    for m in re.finditer(_YEAR_FIRST, s):
         y, mo, d = [int(g) for g in m.groups() if g is not None]
         found.append((m.start(), (y, mo, d) if 1 <= mo <= 12 else None))
     # 2026.12.07 only as the whole value, the way a meta or time tag gives it.
@@ -2095,13 +2092,11 @@ def _numeric_candidates(s, whole_value=False):
         y, mo, d = (int(g) for g in m.groups())
         found.append((0, (y, mo, d) if 1 <= mo <= 12 else None))
 
-    m = re.search(r"\b(\d{1,2})\.(\d{1,2})\.(\d{4})\b", s)
-    if m:
+    for m in re.finditer(r"\b(\d{1,2})\.(\d{1,2})\.(\d{4})\b", s):
         d, mo, y = (int(g) for g in m.groups())
         found.append((m.start(), (y, mo, d) if 1 <= mo <= 12 else None))
 
-    m = re.search(r"\b(\d{1,2})[/-](\d{1,2})[/-](\d{4})\b", s)
-    if m:
+    for m in re.finditer(r"\b(\d{1,2})[/-](\d{1,2})[/-](\d{4})\b", s):
         a, b, y = (int(g) for g in m.groups())
         if a > 12 and 1 <= b <= 12:
             got = (y, b, a)           # first number cannot be a month
@@ -2293,7 +2288,7 @@ _BARE_DATE_RE = re.compile(
     + r"|(?:\d{4}\s*[年년]\s*\d{1,2}\s*[月월]\s*\d{1,2}\s*[日일])"
     # Year first: 2026/12/07, 2026-12-07, "2026. 12. 7.". Not 2024.04.01 unlabelled:
     # on a releases page that is a version number.
-    + r"|(?:(?<![\d.,/-])\d{4}(?:/\d{1,2}/\d{1,2}|-\d{2}-\d{2}|\.\s\d{1,2}\.\s\d{1,2}\.?)(?!\d))"
+    + r"|(?:(?<![\d.,/-])\d{4}(?:/\d{1,2}/\d{1,2}|-\d{2}-\d{2}|\.\s\d{1,2}\.\s\d{1,2}\.)(?!\d))"
     # Compact, the same separator on both sides: 7.DEC.2026, 07-Dec-2026, 7/dec/2026
     + r"|(?:(?<!\d)\d{1,2}\.[^\W\d_]{3,12}\.\d{4})"
     + r"|(?:(?<!\d)\d{1,2}-[^\W\d_]{3,12}-\d{4})"

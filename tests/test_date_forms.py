@@ -33,6 +33,12 @@ def day(s):
     ("7 декабря 2026 г.", "2026-12-07"),
     ("7 дек. 2026", "2026-12-07"),
     ("7 грудня 2026", "2026-12-07"),
+    ("7 нояб. 2026", "2026-11-07"),
+    ("7 сент. 2026", "2026-09-07"),
+    ("7 февр. 2026", "2026-02-07"),
+    ("7 лист. 2026", "2026-11-07"),
+    ("7 груд. 2026", "2026-12-07"),
+    ("3 трав. 2026", "2026-05-03"),
     ("15 листопада 2026", "2026-11-15"),
     # Arabic, with Western and Arabic-Indic digits, and Levantine month names.
     ("7 ديسمبر 2026", "2026-12-07"),
@@ -66,6 +72,7 @@ def test_reads(raw, want):
     "See 1.5.Mar 2026",
     "2026年11月 3件",
     "2026년 11월 3건",
+    "Founded in 2019. 5. 10 members",
     "Version 2024.10.2",
 ])
 
@@ -201,6 +208,14 @@ def test_a_dotted_date_in_a_meta_tag_counts():
     ("3/4/2026 2026-11-02", "2026-11-02"),
     ("Event 20 Dec 2026, posted 2026-12-01", "2026-12-01"),
     ("Updated 2026/13/01, 7 Dec 2026", "2026-12-07"),
+    ("Event 20 Dec 2026, posted 1 Dec 2026", "2026-12-01"),
+    ("December 25, 2026 and December 1, 2026", "2026-12-01"),
+    ("31 February 2026, 3 March 2026", "2026-03-03"),
 ])
 def test_an_unreadable_or_future_first_date_gives_way_to_the_next(raw, want):
     assert day(raw) == want
+
+
+def test_sentences_ending_on_a_year_do_not_make_a_news_page():
+    raw = core._BARE_DATE_RE.findall("Founded in 2019. 5. 10 members and in 2020. 3. 12 new")
+    assert [r for r in raw if core._parse_date_loose(r, NOW)] == []
