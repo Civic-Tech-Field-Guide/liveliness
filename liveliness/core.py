@@ -2004,8 +2004,21 @@ _RANGE_AFTER = re.compile(r"\s*(?:[-–—]|to\b|until\b|bis\b|au\b|al\b|tot\b)\
 # 2026.12.05 is the everyday way to write a date.
 _CJK = re.compile(r"[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]")
 # Not a release: "v2024.10.12", "2024.10.12 릴리스", "2025.3.1 版本".
+_NOT_RELEASE = r"(?!\s*(?:버전|版本|版|リリース|릴리스|릴리즈|(?i:ver|version|release|build|v\d)))"
 _CJK_DOTTED = (r"(?<![A-Za-z\d./-])(\d{4})(?P<s>[./-])(\d{1,2})(?P=s)(\d{1,2})(?![./-]?\d)"
-               r"(?!\s*(?:버전|版本|版|リリース|릴리스|릴리즈|(?i:ver|version|release|build|v\d)))")
+               + _NOT_RELEASE)
+
+
+def _range_follows(s, at):
+    """True when another date follows a dash at s[at]: a month, or a number
+    that isn't a time ("- 20 Dec", "- 20/06/2026"; not "- Sala 3", "- 9am")."""
+    m = _RANGE_AFTER.match(s, at)
+    if not m:
+        return False
+    w = re.match(r"[^\W\d_]+", s[m.end():], re.U)
+    if w and w.group(0).lower() not in _MONTHS:
+        return False
+    return not re.match(r"\d{1,2}\s*[ap]\.?m\b", s[m.end():], re.I)
 
 
 def _parse_date_loose(raw, now, whole_value=False, cjk=False):
@@ -2037,7 +2050,7 @@ def _date_with_pos(raw, now, whole_value=False, cjk=False):
     if cjk:
         for m in re.finditer(_CJK_DOTTED, s):
             found.append((m.start(), (int(m.group(1)), int(m.group(3)), int(m.group(4)))))
-    m = re.search(r"(\d{4})-(\d{2})-(\d{2})", s)                       # ISO
+    m = re.search(r"(\d{4})-(\d{2})-(\d{2})" + _NOT_RELEASE, s)                       # ISO
     if m:
         found.append((m.start(), tuple(int(g) for g in m.groups())))
     # 2026年12月7日 / 2026년 12월 7일, with the day's own mark: "2026年11月 3件"
@@ -2071,7 +2084,7 @@ def _date_with_pos(raw, now, whole_value=False, cjk=False):
         if dt:
             break
         head = _AMBIGUOUS_HEAD.match(s, pos)
-        if head and _RANGE_AFTER.match(s, head.end()):
+        if head and _range_follows(s, head.end()):
             return None
         found.pop(0)
     if not found:
@@ -2084,7 +2097,7 @@ def _date_with_pos(raw, now, whole_value=False, cjk=False):
 _YEAR_FIRST = (r"(?<![A-Za-z\d.,/-])(\d{4})"
                r"(?:/(\d{2})/(\d{2})|-(\d{2})-(\d{2})"
                r"|\.\s(\d{1,2})\.\s(\d{1,2})\.)"
-               r"(?!\d)")
+               r"(?!\d)" + _NOT_RELEASE)
 
 
 def _parse_numeric_date(s, whole_value=False):
@@ -2256,7 +2269,7 @@ def _date_opens(text, now, cjk=False):
     prefix = re.sub(r"([^\W\d_]+)\.?\s+\d{4}\b",
                     lambda m: " " if m.group(1).lower() in _MONTHS else m.group(0), prefix)
     # A clock time may come first: "Updated 10:30 GMT, 7 December 2026".
-    prefix = re.sub(r"\b\d{1,2}(?:[:.h]\d{2}(?::\d{2})?)?(?:\s*[ap]\.?m\.?)?(?:\s*(?:gmt|utc|[a-z]{2,4}t)"
+    prefix = re.sub(r"\b\d{1,2}(?:[:.h]\d{2}(?::\d{2})?)?(?:\s*[ap]\.?m\.?)?(?:\s*(?:gmt|utc|cet|cest|eet|eest|wet|west|bst|ist|est|edt|cst|cdt|mst|mdt|pst|pdt|jst|kst|aest|aedt)"
                     r"(?:[+-]\d{1,2})?)?", " ", prefix, flags=re.I)
     return all(w.lower() in _MONTHS or w.lower() in _WEEKDAYS or w.lower() in _LEAD_WORDS
                or w.lower() in _DATE_FILLERS
@@ -2409,7 +2422,7 @@ _BARE_DATE_RE = re.compile(
     + r"|(?:\d{4}\s*[年년]\s*\d{1,2}\s*[月월]\s*\d{1,2}\s*[日일])"
     # Year first: 2026/12/07, 2026-12-07, "2026. 12. 7.". Not 2024.04.01 unlabelled:
     # on a releases page that is a version number.
-    + r"|(?:(?<![A-Za-z\d.,/-])\d{4}(?:/\d{2}/\d{2}|-\d{2}-\d{2}|\.\s\d{1,2}\.\s\d{1,2}\.)(?!\d))"
+    + r"|(?:(?<![A-Za-z\d.,/-])\d{4}(?:/\d{2}/\d{2}|-\d{2}-\d{2}|\.\s\d{1,2}\.\s\d{1,2}\.)(?!\d)" + _NOT_RELEASE + r")"
     # Compact, the same separator on both sides: 7.DEC.2026, 07-Dec-2026, 7/dec/2026
     + r"|(?:(?<!\d)\d{1,2}\.[^\W\d_]{3,12}\.\d{4})"
     + r"|(?:(?<!\d)\d{1,2}-[^\W\d_]{3,12}-\d{4})"

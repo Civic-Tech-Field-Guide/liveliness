@@ -444,3 +444,21 @@ def test_seconds_bare_hours_and_cjk_year_first(text, want):
                                   "Published: 30 Nov – 3 Dec 2026", "Published: Nov 30 - Dec 3, 2026"])
 def test_a_range_after_a_label_still_gives_a_date(text):
     assert core.page_date_signals("", {}, NOW, text=text)
+
+
+def test_two_digit_release_tags_on_cjk_pages():
+    assert core.page_date_signals("", {}, NOW, text="更新于 2025-03-01 版本") == []
+    assert core.page_date_signals("", {}, NOW, text="Updated 2025/03/01 release") == []
+    raw = core._BARE_DATE_RE.findall("2024-10-12 릴리스 2025-03-01 릴리스 2025/06/01 버전")
+    assert [r for r in raw if core._parse_date_loose(r, NOW)] == []
+
+
+@pytest.mark.parametrize("raw", ["05/06/2026 - Sala 3 (2026-11-30)", "05/06/2026 - Monday 9am 2026-11-30"])
+def test_a_word_and_number_after_a_dash_is_not_a_range(raw):
+    assert day(raw) == "2026-11-30"
+
+
+@pytest.mark.parametrize("text", ["Posted 3 great, 7 Dec 2026", "Updated 5 most, 3 Dec 2026",
+                                  "Published 10 sheet 3 Dec 2026"])
+def test_words_ending_in_t_are_not_time_zones(text):
+    assert core.page_date_signals("", {}, NOW, text=text) == []
