@@ -2010,7 +2010,8 @@ _NOT_RELEASE = r"(?!\s*(?:버전|版本|版|リリース|릴리스|릴리즈|(?i
 _NOT_CJK_RELEASE = r"(?!\s*(?:버전|版本|版|リリース|릴리스|릴리즈))"
 # 2026. 12. 7., the Korean way, only on Korean or other CJK text: elsewhere
 # "Top 10 of 2025. 1. 2. 3." is a list.
-_VERSION_BEFORE = re.compile(r"(?:버전|版本|版|リリース|릴리스|릴리즈|(?i:version|ver\.?|release|build|v))\s*$")
+_VERSION_BEFORE = re.compile(r"(?:버전|版本|第\s*\d+\s*版|リリース|릴리스|릴리즈"
+                             r"|(?i:\b(?:version|ver\.?|release|build|v)))\s*[:：]?\s*$")
 
 
 def _cjk_dates(s):
@@ -2022,7 +2023,7 @@ def _cjk_dates(s):
 
 
 _KO_SPACED = r"(?<![\d.])(\d{4})\.\s(\d{1,2})\.\s(\d{1,2})\.(?!\d)"
-_CJK_DOTTED = (r"(?<![A-Za-z\d./-])(\d{4})(?P<s>[./-])(\d{1,2})(?P=s)(\d{1,2})(?![./-]?\w)"
+_CJK_DOTTED = (r"(?<![A-Za-z\d./-])(\d{4})(?P<s>[./-])(\d{1,2})(?P=s)(\d{1,2})(?![./-]?[0-9A-Za-z])"
                + _NOT_RELEASE)
 
 
@@ -2283,8 +2284,13 @@ def _date_leads(text, dt):
     words = _words(text[:year.start()])
     return all(w.lower() in _MONTHS or w.lower() in _DATE_FILLERS for w in words)
 
+# A letter of a script that puts spaces between words: a label must not sit
+# inside such a word ("Publications"). Chinese, Japanese and Korean labels sit
+# inside longer phrases ("页面更新时间") and need no boundary.
+_LATIN_LETTER = r"[^\W\d_\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]"
+
 _TEXT_DATE_RE = re.compile(
-    r"(?<![^\W\d_])(%s)(?![^\W\d_])\s*[:：\-–]?\s*(?=((?:[^\w<\n]{1,3}\s*)?(?:\d|%s)[^<\n|·•]{5,48}))" % (_DATE_LABELS, _L),
+    r"(?<!%s)(%s)(?!%s)\s*[:：\-–]?\s*(?=((?:[^\w<\n]{1,3}\s*)?(?:\d|%s)[^<\n|·•]{5,48}))" % (_LATIN_LETTER, _DATE_LABELS, _LATIN_LETTER, _L),
     re.I | re.U)
 
 

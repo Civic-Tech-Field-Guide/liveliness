@@ -514,3 +514,18 @@ def test_release_word_before_a_cjk_number():
     text = "版本说明 版本说明 版本说明 版本说明 版本说明 Version 2024.10.12 and 版本 2025.03.01 2025.03.01-beta"
     assert list(core._cjk_dates(text)) == []
     assert core.page_date_signals("", {}, NOW, text="更新于 版本 2025.03.01") == []
+
+
+@pytest.mark.parametrize("text", ["最新消息 2025.03.01发布", "2025.12.07에 발표", "本书出版 2025.03.01", "Kyiv 2025.03.01"])
+def test_cjk_dates_against_words_and_publishing_words(text):
+    assert list(core._cjk_dates(text))
+
+
+@pytest.mark.parametrize("text", ["版本：2025.03.01", "Version: 2025.03.01", "第2版 2025.03.01"])
+def test_a_release_word_with_a_colon(text):
+    assert list(core._cjk_dates(text)) == []
+
+
+@pytest.mark.parametrize("text", ["页面更新时间：2025年3月1日", "最后更新于 2025年3月1日", "작성일자: 2025.03.01"])
+def test_cjk_labels_inside_longer_phrases(text):
+    assert core.page_date_signals("", {}, NOW, text=text)
