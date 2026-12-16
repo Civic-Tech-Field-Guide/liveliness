@@ -497,3 +497,48 @@ def test_labels_read_what_main_read(text):
 @pytest.mark.parametrize("raw", ["05/06/2026 - 2026 recap (2026-11-30)", "7/12/2026 - 9/12/2026 2026-11-30"])
 def test_a_range_needs_its_end_to_be_the_next_date(raw):
     assert day(raw) == "2026-11-30"
+
+
+@pytest.mark.parametrize("text", [
+    "Posted so far: forty projects; founded 12 May 2019",
+    "Updated: so the map shows elections held 30 November 2026",
+    "Published: Sun Times story about our work on 3 March 2019",
+    "Publications: Report, 3 March 2026",
+    "Publicaties: Rapport, 3 maart 2026",
+])
+def test_words_that_only_look_like_weekdays_or_labels(text):
+    assert core.page_date_signals("", {}, NOW, text=text) == []
+
+
+def test_release_word_before_a_cjk_number():
+    text = "版本说明 版本说明 版本说明 版本说明 版本说明 Version 2024.10.12 and 版本 2025.03.01 2025.03.01-beta"
+    assert list(core._cjk_dates(text)) == []
+    assert core.page_date_signals("", {}, NOW, text="更新于 版本 2025.03.01") == []
+
+
+@pytest.mark.parametrize("text", ["最新消息 2025.03.01发布", "2025.12.07에 발표", "本书出版 2025.03.01", "Kyiv 2025.03.01"])
+def test_cjk_dates_against_words_and_publishing_words(text):
+    assert list(core._cjk_dates(text))
+
+
+@pytest.mark.parametrize("text", ["版本：2025.03.01", "Version: 2025.03.01", "第2版 2025.03.01"])
+def test_a_release_word_with_a_colon(text):
+    assert list(core._cjk_dates(text)) == []
+
+
+@pytest.mark.parametrize("text", ["页面更新时间：2025年3月1日", "最后更新于 2025年3月1日", "작성일자: 2025.03.01"])
+def test_cjk_labels_inside_longer_phrases(text):
+    assert core.page_date_signals("", {}, NOW, text=text)
+
+
+@pytest.mark.parametrize("text", ["Actualizată: 3 martie 2026", "Publicată la 3 martie 2026",
+                                  "Uppdaterades 3 mars 2026", "وتم التحديث في 3 مارس 2026",
+                                  "更新日 ニュースリリース 2025.03.01", "更新日 プレスリリース 2025.03.01",
+                                  "Updated: Wednesday the 16th of September 2026 at our annual meeting"])
+def test_labels_and_captions_the_old_scorer_read(text):
+    assert core.page_date_signals("", {}, NOW, text=text)
+
+
+@pytest.mark.parametrize("text", ["更新于 版本：2025/03/01", "更新于 版本 2025-03-01", "更新于 2025-03-01-beta"])
+def test_every_year_first_version_number_on_cjk_pages(text):
+    assert core.page_date_signals("", {}, NOW, text=text) == []
