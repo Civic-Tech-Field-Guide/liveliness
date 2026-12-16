@@ -1996,7 +1996,7 @@ _PAIRED = r"(?:/[\u0600-\u06FF]{2,12}(?:\s+[\u0600-\u06FF]{2,12})?)?"
 _AMBIGUOUS_HEAD = re.compile(r"\d[\d./-]*\d")
 # A range only when another date follows the dash: "05/12/2026 - 18h00" is a time.
 _RANGE_AFTER = re.compile(r"\s*(?:[-–—]|to\b|until\b|bis\b|au\b|al\b|tot\b)\s*"
-                          r"(?=\d{1,2}[/.-]\d|\d{1,2}\.?\s*[^\W\d_]{3}|[^\W\d_]{3,}\.?\s+\d|\d{4})",
+                          r"(?=\d{1,2}[/.-]\d|\d{1,2}\.?\s*[^\W\d_]{3}|[^\W\d_]{3,}\.?\s+(?:\d{4}|\d{1,2}(?![:h\d]|\.\d))|\d{4})",
                           re.I | re.U)
 
 
@@ -2005,7 +2005,7 @@ _RANGE_AFTER = re.compile(r"\s*(?:[-–—]|to\b|until\b|bis\b|au\b|al\b|tot\b)\
 _CJK = re.compile(r"[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]")
 # Not a release: "v2024.10.12", "2024.10.12 릴리스", "2025.3.1 版本".
 _CJK_DOTTED = (r"(?<![A-Za-z\d.])(\d{4})\.(\d{1,2})\.(\d{1,2})(?!\.?\d)"
-               r"(?!\s*(?:버전|版本|版|リリース|릴리스|릴리즈|ver))")
+               r"(?!\s*(?:버전|版本|版|リリース|릴리스|릴리즈|(?i:ver|version|release|build|v\d)))")
 
 
 def _parse_date_loose(raw, now, whole_value=False, cjk=False):
@@ -2185,7 +2185,7 @@ _DATE_LABELS = "|".join([
     r"آخر\s+تحديث", r"تاريخ\s+النشر", r"نشر\s+في", r"تم\s+التحديث",
 ])
 
-_GENERIC_LABEL = re.compile(r"snapshot|업데이트", re.I)
+_GENERIC_LABEL = re.compile(r"snapshot(?:\s+date)?|업데이트", re.I)
 
 
 _WEEKDAYS = {"monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday",

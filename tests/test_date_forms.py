@@ -407,3 +407,23 @@ def test_categories_relative_times_and_month_years_before_a_date(text, want):
 ])
 def test_an_impossible_first_date_gives_way(raw, want):
     assert day(raw) == want
+
+
+def test_capitalised_release_words_on_cjk_pages():
+    text = "公告 2024.10.12 Version 发布 2025.03.01 Release"
+    assert [m.group(0) for m in re.finditer(core._CJK_DOTTED, text)] == []
+
+
+@pytest.mark.parametrize("raw", ["05/06/2026 - Monday 10:00 (2026-11-30)",
+                                 "05/06/2026 - Mon 10:00 2026-11-30"])
+def test_a_weekday_and_time_after_a_dash_is_not_a_range(raw):
+    assert day(raw) == "2026-11-30"
+
+
+def test_snapshot_date_label_with_today_is_a_clock():
+    assert core.page_date_signals("", {}, NOW, text="Snapshot date: 12 Dec 2026") == []
+
+
+@pytest.mark.parametrize("raw", ["05/06/2026 - Dec 2026", "05/06/2026 - 20 Dec 2026"])
+def test_a_month_after_a_dash_is_still_a_range(raw):
+    assert day(raw) is None
