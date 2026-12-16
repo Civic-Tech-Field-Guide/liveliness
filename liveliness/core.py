@@ -2000,12 +2000,18 @@ _RANGE_AFTER = re.compile(r"\s*(?:[-–—]|to\b|until\b|bis\b|au\b|al\b|tot\b)\
                           re.I | re.U)
 
 
-def _parse_date_loose(raw, now, whole_value=False):
-    got = _date_with_pos(raw, now, whole_value)
+# Han, kana and Hangul: pages in Chinese, Japanese and Korean, where
+# 2026.12.05 is the everyday way to write a date.
+_CJK = re.compile(r"[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]")
+_CJK_DOTTED = r"(?<![\d.])(\d{4})\.(\d{1,2})\.(\d{1,2})(?!\.?\d)"
+
+
+def _parse_date_loose(raw, now, whole_value=False, cjk=False):
+    got = _date_with_pos(raw, now, whole_value, cjk)
     return got[0] if got else None
 
 
-def _date_with_pos(raw, now, whole_value=False):
+def _date_with_pos(raw, now, whole_value=False, cjk=False):
     """
     (date, where it starts in the cleaned text, the cleaned text), or None.
 
@@ -2026,6 +2032,9 @@ def _date_with_pos(raw, now, whole_value=False):
         return None
 
     found = _numeric_candidates(s, whole_value)
+    if cjk:
+        for m in re.finditer(_CJK_DOTTED, s):
+            found.append((m.start(), tuple(int(g) for g in m.groups())))
     m = re.search(r"(\d{4})-(\d{2})-(\d{2})", s)                       # ISO
     if m:
         found.append((m.start(), tuple(int(g) for g in m.groups())))
@@ -2108,8 +2117,6 @@ def _numeric_candidates(s, whole_value=False):
     for m in re.finditer(_YEAR_FIRST, s):
         y, mo, d = [int(g) for g in m.groups() if g is not None]
         found.append((m.start(), (y, mo, d) if 1 <= mo <= 12 else None))
-    # 2026.12.07 only as the whole value, the way a meta or time tag gives it.
-    # In running text "Updated 2024.10.12" is a release number far more often.
     # 2026.12.07 or 2026/1/2 only as the whole value, the way a meta or time tag
     # gives it; in running text both are release numbers far more often.
     m = re.fullmatch(r"(\d{4})(?:\.(\d{2})\.(\d{2})|/(\d{1,2})/(\d{1,2}))",
@@ -2185,7 +2192,8 @@ _WEEKDAYS = {"monday", "tuesday", "wednesday", "thursday", "friday", "saturday",
              "lunes", "martes", "miércoles", "jueves", "viernes", "sábado", "domingo",
              "lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche",
              "montag", "dienstag", "mittwoch", "donnerstag", "freitag", "samstag", "sonntag",
-             "segunda", "terça", "quarta", "quinta", "sexta",
+             "segunda", "terça", "quarta", "quinta", "sexta", "segunda-feira", "terça-feira",
+             "quarta-feira", "quinta-feira", "sexta-feira", "feira",
              "lunedì", "martedì", "mercoledì", "giovedì", "venerdì", "sabato", "domenica",
              "maandag", "dinsdag", "woensdag", "donderdag", "vrijdag", "zaterdag", "zondag",
              "lun", "mié", "mer", "jeu", "ven", "sam", "dim", "mo", "di", "mi", "do",
@@ -2210,30 +2218,40 @@ _WEEKDAYS = {"monday", "tuesday", "wednesday", "thursday", "friday", "saturday",
 # Words that may stand between a label and its date.
 _LEAD_WORDS = {"on", "am", "den", "le", "el", "em", "il", "op", "pada", "at", "de", "du",
                "by", "von", "par", "por", "door", "di", "da", "från", "af", "في", "в", "о",
-               "as", "of", "in", "per", "ca", "approx", "since", "seit", "desde", "depuis"}
+               "as", "of", "in", "per", "ca", "approx", "since", "seit", "desde", "depuis",
+               "the", "approximately", "about", "around", "circa", "la", "der", "die", "das",
+               "lo", "o", "a", "gmt", "utc"}
+
+
+def _words(text):
+    """Words, keeping "п'ятниця" and "segunda-feira" whole."""
+    return re.findall(r"[^\W\d_]+(?:['ʼ’-][^\W\d_]+)*", text, re.U)
 
 
 _BYLINE = re.compile(r"^(?:by|in|von|par|por|door|di|da)\s+(?:[^\s,\d]+\s+){0,3}?[^\s,\d]+"
                      r"(?:\s*,|\s+(?:on|am|le|el|em|il|op|den)|\s*$)\s*", re.I | re.U)
 
 
-def _date_opens(text, now):
+def _date_opens(text, now, cjk=False):
     """
     True when nothing but a weekday, a connector or a short byline stands
     between the label and its date: "Posted by Jane Smith on 30 Nov 2026"
     counts, "Updated by the team in Geneva, which met 3 March 2019" and
     "Published 2 reports in 2025; next 3 March 2026" do not.
     """
-    got = _date_with_pos(text, now)
+    got = _date_with_pos(text, now, cjk=cjk)
     if not got:
         return False
     _, pos, cleaned = got
     prefix = _BYLINE.sub("", re.sub(r"^[^\w]+", "", cleaned[:pos]))
+    # A clock time may come first: "Updated 10:30 GMT, 7 December 2026".
+    prefix = re.sub(r"\b\d{1,2}[:.h]\d{2}(?:\s*[ap]\.?m\.?)?(?:\s*(?:gmt|utc|[a-z]{2,4}t)"
+                    r"(?:[+-]\d{1,2})?)?", " ", prefix, flags=re.I)
     if re.search(r"\d", prefix):
         return False
     return all(w.lower() in _MONTHS or w.lower() in _WEEKDAYS or w.lower() in _LEAD_WORDS
                or w.lower() in _DATE_FILLERS
-               for w in re.findall(r"[^\W\d_]+", prefix, re.U))
+               for w in _words(prefix))
 
 
 _DATE_FILLERS = {"st", "nd", "rd", "th", "of", "de", "del", "du", "den", "der", "a", "г"}
@@ -2246,10 +2264,10 @@ def _date_leads(text, dt):
     2019 report, 7 Dec 2026" and "Snapshot of the network, 3 March 2019" fail.
     """
     text = re.sub(r"^[^\w]+", "", text)
-    first = re.match(r"[^\W\d_]+", text, re.U)
+    first = re.match(r"[^\W\d_]+(?:['ʼ’-][^\W\d_]+)*", text, re.U)
     if first and first.group(0).lower() in _WEEKDAYS:
         text = re.sub(r"^[.,،\s]+", "", text[first.end():])
-        first = re.match(r"[^\W\d_]+", text, re.U)
+        first = re.match(r"[^\W\d_]+(?:['ʼ’-][^\W\d_]+)*", text, re.U)
     if not (text[:1].isdigit() or (first and first.group(0).lower() in _MONTHS)):
         return False
     year = re.search(r"(?<!\d)\d{4}(?!\d)", text)
@@ -2257,7 +2275,7 @@ def _date_leads(text, dt):
         return False
     # Only the date's own words before its year: "12 projects tracked since
     # 7 Dec 2026" opens with a number that is not the date.
-    words = re.findall(r"[^\W\d_]+", text[:year.start()], re.U)
+    words = _words(text[:year.start()])
     return all(w.lower() in _MONTHS or w.lower() in _DATE_FILLERS for w in words)
 
 _TEXT_DATE_RE = re.compile(
@@ -2306,7 +2324,8 @@ def page_date_signals(html, headers, now, text=None):
 
     words = text if text is not None else readable_page(html)["text"]
     for m in _TEXT_DATE_RE.finditer(words[:4000]):
-        dt = _parse_date_loose(m.group(2), now)
+        cjk = bool(_CJK.search(m.group(1)))
+        dt = _parse_date_loose(m.group(2), now, cjk=cjk)
         # A bare "snapshot" or "업데이트" next to today's date is as likely a
         # header clock or a page built on request as a real update, so those
         # two labels get the same today-or-yesterday discard as an unlabelled date.
@@ -2319,7 +2338,7 @@ def page_date_signals(html, headers, now, text=None):
         # (a month, a weekday, "on", a byline): "We updated the map for
         # elections held 30 November 2026" and the label stem inside
         # "Publications" say nothing about the page itself.
-        if dt and not generic and not _date_opens(m.group(2), now):
+        if dt and not generic and not _date_opens(m.group(2), now, cjk):
             continue
         if dt:
             out.append((dt, 'the page\'s "%s" line' % _clean(m.group(1)).lower()))
@@ -2444,8 +2463,12 @@ def news_page_dates(url, now):
     out = [(dt, lbl) for dt, lbl in page_date_signals(html, headers, now)
            if lbl != "the server's Last-Modified header"]
     words = readable_page(html)["text"]
-    for raw in _BARE_DATE_RE.findall(words[:12000]):
-        dt = _parse_date_loose(raw, now)
+    cjk = len(_CJK.findall(words[:12000])) >= 20
+    bare = _BARE_DATE_RE.findall(words[:12000])
+    if cjk:
+        bare += [m.group(0) for m in re.finditer(_CJK_DOTTED, words[:12000])]
+    for raw in bare:
+        dt = _parse_date_loose(raw, now, cjk=cjk)
         # Today's date, unlabelled, is a header widget far more often than a
         # post: news templates print the current date above the masthead, and
         # believing it would score every such site as updated this morning.

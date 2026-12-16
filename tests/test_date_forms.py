@@ -357,3 +357,25 @@ def test_a_time_after_a_dash_is_not_a_range(raw, want):
                                   "Last updated: December 2026 by staff, 3 March 2026"])
 def test_a_date_later_in_the_sentence_is_not_the_page_date(text):
     assert core.page_date_signals("", {}, NOW, text=text) == []
+
+
+@pytest.mark.parametrize("text, want", [
+    ("Updated 10:30 GMT, 7 December 2026", "2026-12-07"),
+    ("Last updated: 12:00 PM, December 7, 2026", "2026-12-07"),
+    ("Updated at 14:05 on 7 Dec 2026", "2026-12-07"),
+    ("Last updated: the 7th of December 2026", "2026-12-07"),
+    ("Updated on Sunday the 6th of December 2026", "2026-12-06"),
+    ("Last updated: approximately 7 Dec 2026", "2026-12-07"),
+    ("Оновлено: п'ятниця, 4 грудня 2026", "2026-12-04"),
+    ("Atualizado em segunda-feira, 7 de dezembro de 2026", "2026-12-07"),
+    ("게시일 2026.12.05", "2026-12-05"),
+    ("작성일 2026.12.05 14:30", "2026-12-05"),
+    ("发布时间：2026.12.05", "2026-12-05"),
+])
+def test_times_articles_hyphenated_weekdays_and_cjk_dots(text, want):
+    got = [dt.strftime("%Y-%m-%d") for dt, _ in core.page_date_signals("", {}, NOW, text=text)]
+    assert want in got
+
+
+def test_a_dotted_release_number_after_a_latin_label_still_is_not_a_date():
+    assert core.page_date_signals("", {}, NOW, text="Updated 2024.10.12") == []
