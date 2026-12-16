@@ -2005,6 +2005,12 @@ _RANGE_AFTER = re.compile(r"\s*(?:[-–—]|to\b|until\b|bis\b|au\b|al\b|tot\b)\
 _CJK = re.compile(r"[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]")
 # Not a release: "v2024.10.12", "2024.10.12 릴리스", "2025.3.1 版本".
 _NOT_RELEASE = r"(?!\s*(?:버전|版本|版|リリース|릴리스|릴리즈|(?i:ver(?:sion)?\b|release\b|build\b|v\d)))"
+# A full ISO date is a date even before "Release 2.0"; only a CJK version word
+# makes it a tag.
+_NOT_CJK_RELEASE = r"(?!\s*(?:버전|版本|版|リリース|릴리스|릴리즈))"
+# 2026. 12. 7., the Korean way, only on Korean or other CJK text: elsewhere
+# "Top 10 of 2025. 1. 2. 3." is a list.
+_KO_SPACED = r"(?<![\d.])(\d{4})\.\s(\d{1,2})\.\s(\d{1,2})\.(?!\d)"
 _CJK_DOTTED = (r"(?<![A-Za-z\d./-])(\d{4})(?P<s>[./-])(\d{1,2})(?P=s)(\d{1,2})(?![./-]?\d)"
                + _NOT_RELEASE)
 
@@ -2050,7 +2056,9 @@ def _date_with_pos(raw, now, whole_value=False, cjk=False):
     if cjk:
         for m in re.finditer(_CJK_DOTTED, s):
             found.append((m.start(), (int(m.group(1)), int(m.group(3)), int(m.group(4)))))
-    m = re.search(r"(\d{4})-(\d{2})-(\d{2})" + _NOT_RELEASE, s)                       # ISO
+        for m in re.finditer(_KO_SPACED, s):
+            found.append((m.start(), tuple(int(g) for g in m.groups())))
+    m = re.search(r"(\d{4})-(\d{2})-(\d{2})" + _NOT_CJK_RELEASE, s)                       # ISO
     if m:
         found.append((m.start(), tuple(int(g) for g in m.groups())))
     # 2026年12月7日 / 2026년 12월 7일, with the day's own mark: "2026年11月 3件"
@@ -2096,8 +2104,8 @@ def _date_with_pos(raw, now, whole_value=False, cjk=False):
 
 _YEAR_FIRST = (r"(?<![A-Za-z\d.,/-])(\d{4})"
                r"(?:/(\d{2})/(\d{2})|-(\d{2})-(\d{2})"
-               r"|\.\s(\d{1,2})\.\s(\d{1,2})\.)"
-               r"(?!\d)" + _NOT_RELEASE)
+               r")"
+               r"(?!\d)" + _NOT_CJK_RELEASE)
 
 
 def _parse_numeric_date(s, whole_value=False):
@@ -2234,11 +2242,10 @@ _WEEKDAYS = {"monday", "tuesday", "wednesday", "thursday", "friday", "saturday",
 _LEAD_WORDS = {"on", "am", "den", "le", "el", "em", "il", "op", "pada", "at", "de", "du",
                "by", "von", "par", "por", "door", "di", "da", "från", "af", "في", "в", "о",
                "as", "of", "in", "per", "ca", "approx", "since", "seit", "desde", "depuis",
-               "the", "approximately", "about", "around", "circa", "la", "der", "die", "das",
-               "lo", "o", "a", "gmt", "utc",
+               "approximately", "around", "circa", "gmt", "utc",
                "date", "time", "today", "yesterday", "datum", "fecha", "hoy", "ayer",
                "heute", "gestern", "aujourd'hui", "hier", "hoje", "ontem", "oggi", "ieri",
-               "vandaag", "gisteren", "data", "ora", "hora", "zeit", "heure"}
+               "vandaag", "gisteren", "zeit", "heure"}
 
 
 def _words(text):
@@ -2274,9 +2281,20 @@ def _date_opens(text, now, cjk=False):
     # A clock time may come first: "Updated 10:30 GMT, 7 December 2026".
     prefix = re.sub(r"\b\d{1,2}(?:[:.h]\d{2}(?::\d{2})?)?(?:\s*[ap]\.?m\.?)?(?:\s*(?:gmt|utc|cet|cest|eet|eest|wet|west|bst|ist|est|edt|cst|cdt|mst|mdt|pst|pdt|jst|kst|aest|aedt)"
                     r"(?:[+-]\d{1,2})?)?", " ", prefix, flags=re.I)
+    words = _words(prefix)
+    # "the" only right before the date ("the 7th of December"); a two-letter
+    # weekday only with its dot ("Mo., 30.11.2026"), since "so" and "do" are words.
+    if words and words[-1].lower() == "the":
+        words = words[:-1]
+    if any(w.lower() == "the" for w in words):
+        return False
+    for w in words:
+        if len(w) <= 2 and w.lower() in _WEEKDAYS and w.lower() not in _LEAD_WORDS \
+                and not re.search(r"\b%s\." % re.escape(w), prefix):
+            return False
     return all(w.lower() in _MONTHS or w.lower() in _WEEKDAYS or w.lower() in _LEAD_WORDS
                or w.lower() in _DATE_FILLERS
-               for w in _words(prefix))
+               for w in words)
 
 
 _DATE_FILLERS = {"st", "nd", "rd", "th", "of", "de", "del", "du", "den", "der", "a", "г"}
@@ -2425,7 +2443,7 @@ _BARE_DATE_RE = re.compile(
     + r"|(?:\d{4}\s*[年년]\s*\d{1,2}\s*[月월]\s*\d{1,2}\s*[日일])"
     # Year first: 2026/12/07, 2026-12-07, "2026. 12. 7.". Not 2024.04.01 unlabelled:
     # on a releases page that is a version number.
-    + r"|(?:(?<![A-Za-z\d.,/-])\d{4}(?:/\d{2}/\d{2}|-\d{2}-\d{2}|\.\s\d{1,2}\.\s\d{1,2}\.)(?!\d)" + _NOT_RELEASE + r")"
+    + r"|(?:(?<![A-Za-z\d.,/-])\d{4}(?:/\d{2}/\d{2}|-\d{2}-\d{2})(?!\d)" + _NOT_CJK_RELEASE + r")"
     # Compact, the same separator on both sides: 7.DEC.2026, 07-Dec-2026, 7/dec/2026
     + r"|(?:(?<!\d)\d{1,2}\.[^\W\d_]{3,12}\.\d{4})"
     + r"|(?:(?<!\d)\d{1,2}-[^\W\d_]{3,12}-\d{4})"
@@ -2492,6 +2510,7 @@ def news_page_dates(url, now):
     bare = _BARE_DATE_RE.findall(words[:12000])
     if cjk:
         bare += [m.group(0) for m in re.finditer(_CJK_DOTTED, words[:12000])]
+        bare += [m.group(0) for m in re.finditer(_KO_SPACED, words[:12000])]
     for raw in bare:
         dt = _parse_date_loose(raw, now, cjk=cjk)
         # Today's date, unlabelled, is a header widget far more often than a

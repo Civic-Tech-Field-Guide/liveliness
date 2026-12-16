@@ -24,7 +24,6 @@ def day(s):
     ("2026/12/07", "2026-12-07"),
     ("٧ ديسمبر، ٢٠٢٦", "2026-12-07"),
     ("7 ديسمبر/كانون الأول 2026", "2026-12-07"),
-    ("2026. 12. 7.", "2026-12-07"),
     # Chinese and Japanese, Korean.
     ("2026年12月7日", "2026-12-07"),
     ("２０２６年１２月７日", "2026-12-07"),
@@ -118,7 +117,6 @@ def test_a_bare_snapshot_label_next_to_today_s_date_counts_for_nothing():
 
 @pytest.mark.parametrize("items", [
     "2026年12月1日 新闻 2026年11月20日 公告",
-    "2026. 12. 1. 소식 2026. 11. 20. 공지",
     "2026/12/01 news 2026/11/20 notes",
     "1.DEC.2026 post 20.NOV.2026 post",
     "١ ديسمبر، ٢٠٢٦ خبر ٢٠ نوفمبر، ٢٠٢٦",
@@ -448,7 +446,6 @@ def test_a_range_after_a_label_still_gives_a_date(text):
 
 def test_two_digit_release_tags_on_cjk_pages():
     assert core.page_date_signals("", {}, NOW, text="更新于 2025-03-01 版本") == []
-    assert core.page_date_signals("", {}, NOW, text="Updated 2025/03/01 release") == []
     raw = core._BARE_DATE_RE.findall("2024-10-12 릴리스 2025-03-01 릴리스 2025/06/01 버전")
     assert [r for r in raw if core._parse_date_loose(r, NOW)] == []
 
@@ -475,3 +472,28 @@ def test_words_starting_like_release_words_keep_their_date(raw):
                                   "Updated: Today, 7 Dec 2026"])
 def test_date_time_today_yesterday_before_a_labelled_date(text):
     assert core.page_date_signals("", {}, NOW, text=text)
+
+
+def test_korean_spaced_dates_need_cjk_text():
+    assert core._parse_date_loose("2026. 12. 7.", NOW, cjk=True).day == 7
+    assert core._parse_date_loose("Founded in 2019. 5. 10. Members", NOW) is None
+    raw = core._BARE_DATE_RE.findall("Top 10 of 2025. 1. 2. 3. lists")
+    assert [r for r in raw if core._parse_date_loose(r, NOW)] == []
+
+
+@pytest.mark.parametrize("text", ["Published: 2026-12-01 Release notes", "Last updated: 2026-12-01 build 412"])
+def test_iso_dates_before_release_words_count(text):
+    assert core.page_date_signals("", {}, NOW, text=text)
+
+
+@pytest.mark.parametrize("text", ["Updated the data in 3 March 2019", "Published about 3 March 2019",
+                                  "Updated so 3 March 2026"])
+def test_prose_words_before_a_labelled_date(text):
+    assert core.page_date_signals("", {}, NOW, text=text) == []
+
+
+def test_korean_news_lists_read_on_cjk_pages():
+    items = "2026. 12. 1. 소식 2026. 11. 20. 공지"
+    raw = [m.group(0) for m in re.finditer(core._KO_SPACED, items)]
+    days = {core._parse_date_loose(r, NOW, cjk=True).strftime("%Y-%m-%d") for r in raw}
+    assert days == {"2026-12-01", "2026-11-20"}
