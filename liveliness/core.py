@@ -1891,6 +1891,26 @@ _MONTH_NAMES = {
         "desember joulukuu Aralık aralik decembrie desembre",
 }
 
+# Russian and Ukrainian, in the nominative, in the genitive a date uses
+# ("7 декабря"), and in their usual abbreviations ("нояб.", "лист."). Cyrillic "листопада" is November in Ukrainian only; the
+# Latin-script "listopad" that clashes between Polish and Croatian stays out.
+_CYRILLIC_MONTH_NAMES = {
+    1:  "январь января січень січня січ",
+    2:  "февраль февраля февр лютий лютого лют",
+    3:  "март марта березень березня берез",
+    4:  "апрель апреля квітень квітня квіт",
+    5:  "май мая травень травня трав",
+    6:  "июнь июня червень червня черв",
+    7:  "июль июля липень липня",
+    8:  "август августа серпень серпня серп",
+    9:  "сентябрь сентября сент вересень вересня верес",
+    10: "октябрь октября жовтень жовтня жовт",
+    11: "ноябрь ноября нояб листопад листопада лист",
+    12: "декабрь декабря грудень грудня груд",
+}
+for _i, _names in _CYRILLIC_MONTH_NAMES.items():
+    _MONTH_NAMES[_i] += " " + _names
+
 _MONTHS = {}
 for _i, _names in _MONTH_NAMES.items():
     for _n in _names.split():
@@ -1917,9 +1937,37 @@ for _abbr, _i in {"jan": 1, "feb": 2, "mar": 3, "apr": 4, "may": 5, "jun": 6,
                   "nov": 11, "dec": 12}.items():
     _MONTHS[_abbr] = _i
 
+# Arabic: the Egyptian and Gulf names, the Maghreb ones, and the Levantine
+# single-word ones, with and without the hamza. Added after the abbreviations
+# above because Arabic does not shorten its month names. Levantine "تشرين" and
+# "كانون" each name two months (the first and second Tishreen, Kanun) and only
+# the word after them tells which, so they stay out; "آب" is too short to tell
+# from an ordinary word.
+_ARABIC_MONTH_NAMES = {
+    1:  "يناير جانفي",
+    2:  "فبراير فيفري شباط",
+    3:  "مارس آذار اذار",
+    4:  "أبريل ابريل إبريل أفريل افريل نيسان",
+    5:  "مايو ماي أيار ايار",
+    6:  "يونيو يونيه جوان حزيران",
+    7:  "يوليو يوليه جويلية تموز",
+    8:  "أغسطس اغسطس أوت اوت",
+    9:  "سبتمبر أيلول ايلول",
+    10: "أكتوبر اكتوبر",
+    11: "نوفمبر",
+    12: "ديسمبر",
+}
+for _i, _names in _ARABIC_MONTH_NAMES.items():
+    for _n in _names.split():
+        _MONTHS[_n] = _i
+
 # A wrong month is worse than no month, so the table is checked at import rather
 # than trusted. Anything that would resolve two ways is a bug in the lists above.
-assert len(_MONTHS) == len(set(_MONTHS)), "duplicate month key"
+_claims = {}
+for _i, _names in list(_MONTH_NAMES.items()) + list(_ARABIC_MONTH_NAMES.items()):
+    for _n in _names.split():
+        _claims.setdefault(_n.lower(), set()).add(_i)
+assert all(len(v) == 1 for v in _claims.values()), "a month name claimed by two months"
 
 # Any Unicode letter, so "février", "März" and "Ağustos" are month names rather
 # than gibberish. [A-Za-z] silently truncated every accented name to the run of
@@ -1932,11 +1980,72 @@ _L = r"[^\W\d_]"
 _DAY = r"(\d{1,2})(?:\.|st|nd|rd|th|er|º|°|ª)?"
 # "16 de septiembre de 2026", "16 di settembre", "16th of March".
 _OF = r"(?:\s+(?:de|di|of|d'))?"
+# Between the parts: spaces, a dot, or nothing after a dot the day or the month
+# already took ("7.DEC.2026"). A hyphen or slash counts only when the same one
+# also stands between the month and the year ("07-Dec-2026"): alone, it is a
+# range ("Mar 3-Dec 2025", "Jan 2024 - Mar 2025"), and reading across it would
+# make a date nobody wrote.
+# A month joined to the day by a dot needs a dot before the year too
+# (7.DEC.2026), so a numbered heading ("Chapter 3.May 2026") is not a date.
+_SEP_DAY = r"(?:(?P<sep>[-/.])|\s+|(?P<dot>(?<=\.)))"
+_SEP_YEAR = r"(?(sep)(?P=sep)|(?(dot)(?:\.|(?<=\.))|[,،]?\s+))"
+# An Arabic month paired with its Levantine name: "ديسمبر/كانون الأول".
+_PAIRED = r"(?:/[\u0600-\u06FF]{2,12}(?:\s+[\u0600-\u06FF]{2,12})?)?"
 
 
-def _parse_date_loose(raw, now):
+_AMBIGUOUS_HEAD = re.compile(r"\d[\d./-]*\d")
+# A range only when another date follows the dash: "05/12/2026 - 18h00" is a time.
+_RANGE_AFTER = re.compile(r"\s*(?:[-–—]|to\b|until\b|bis\b|au\b|al\b|tot\b)\s*"
+                          r"(?=\d{1,2}[/.-]\d|\d{1,2}\.?\s*[^\W\d_]{3}|[^\W\d_]{3,}\.?\s+(?:\d{4}|\d{1,2}(?![:h\d]|\.\d))|\d{4})",
+                          re.I | re.U)
+
+
+# Han, kana and Hangul: pages in Chinese, Japanese and Korean, where
+# 2026.12.05 is the everyday way to write a date.
+_CJK = re.compile(r"[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]")
+# Not a release: "v2024.10.12", "2024.10.12 릴리스", "2025.3.1 版本".
+_NOT_RELEASE = r"(?!\s*(?:버전|版本|版|リリース|릴리스|릴리즈|(?i:ver(?:sion)?\b|release\b|build\b|v\d)))"
+# A full ISO date is a date even before "Release 2.0"; only a CJK version word
+# makes it a tag.
+_NOT_CJK_RELEASE = r"(?!\s*(?:버전|版本|版|リリース|릴리스|릴리즈))"
+# 2026. 12. 7., the Korean way, only on Korean or other CJK text: elsewhere
+# "Top 10 of 2025. 1. 2. 3." is a list.
+_KO_SPACED = r"(?<![\d.])(\d{4})\.\s(\d{1,2})\.\s(\d{1,2})\.(?!\d)"
+_CJK_DOTTED = (r"(?<![A-Za-z\d./-])(\d{4})(?P<s>[./-])(\d{1,2})(?P=s)(\d{1,2})(?![./-]?\d)"
+               + _NOT_RELEASE)
+
+
+def _range_follows(s, at):
+    """Where the date after a dash at s[at] starts, or None when what follows
+    is not a date ("- 20 Dec" and "- 20/06/2026" are; "- Sala 3", "- 9am" not)."""
+    m = _RANGE_AFTER.match(s, at)
+    if not m:
+        return None
+    w = re.match(r"[^\W\d_]+", s[m.end():], re.U)
+    if w and w.group(0).lower() not in _MONTHS:
+        return None
+    if re.match(r"\d{1,2}\s*[ap]\.?m\b", s[m.end():], re.I):
+        return None
+    return m.end()
+
+
+def _parse_date_loose(raw, now, whole_value=False, cjk=False):
+    got = _date_with_pos(raw, now, whole_value, cjk)
+    return got[0] if got else None
+
+
+def _date_with_pos(raw, now, whole_value=False, cjk=False):
     """
+    (date, where it starts in the cleaned text, the cleaned text), or None.
+
     A date from any of the shapes a page states one in, or None.
+
+    The first date written counts, whatever its shape: in a range or a line
+    with two dates ("16 September 2026 – 2026-09-20") the first is the one meant.
+
+    whole_value says raw is a tag's whole value (a meta, time or ld+json date),
+    where a dotted 2026.12.07 is a date; in running text it is more often a
+    release number.
 
     Rejects anything in the future or before 2000: a page carrying a 1970 epoch
     stamp or a 2031 copyright is stating a template default, not activity.
@@ -1945,33 +2054,74 @@ def _parse_date_loose(raw, now):
     if not s:
         return None
 
-    m = re.search(r"(\d{4})-(\d{2})-(\d{2})", s)                       # ISO
+    found = _numeric_candidates(s, whole_value)
+    if cjk:
+        for m in re.finditer(_CJK_DOTTED, s):
+            found.append((m.start(), (int(m.group(1)), int(m.group(3)), int(m.group(4)))))
+        for m in re.finditer(_KO_SPACED, s):
+            found.append((m.start(), tuple(int(g) for g in m.groups())))
+    m = re.search(r"(\d{4})-(\d{2})-(\d{2})" + _NOT_CJK_RELEASE, s)                       # ISO
     if m:
-        y, mo, d = (int(g) for g in m.groups())
-    else:
-        # 20 March 2026 / 16. September 2026 / 16 de septiembre de 2026
-        m = re.search(r"%s%s\s+(%s{3,12})\.?%s\s+(\d{4})" % (_DAY, _OF, _L, _OF), s, re.U)
-        if m and m.group(2).lower() in _MONTHS:
-            d, mo, y = int(m.group(1)), _MONTHS[m.group(2).lower()], int(m.group(3))
-        else:
-            m = re.search(r"(%s{3,12})\.?\s+(\d{1,2}),?\s+(\d{4})" % _L, s, re.U)  # March 20, 2026
-            if m and m.group(1).lower() in _MONTHS:
-                mo, d, y = _MONTHS[m.group(1).lower()], int(m.group(2)), int(m.group(3))
-            else:
-                parsed = _parse_numeric_date(s)
-                if not parsed:
-                    return None
-                y, mo, d = parsed
-    try:
-        dt = datetime(y, mo, d, tzinfo=timezone.utc)
-    except ValueError:
+        found.append((m.start(), tuple(int(g) for g in m.groups())))
+    # 2026年12月7日 / 2026년 12월 7일, with the day's own mark: "2026年11月 3件"
+    # is a month archive and a count, not a date.
+    m = re.search(r"(\d{4})\s*[年년]\s*(\d{1,2})\s*[月월]\s*(\d{1,2})\s*[日일]", s)
+    if m:
+        found.append((m.start(), tuple(int(g) for g in m.groups())))
+    # 20 March 2026 / 16. September 2026 / 16 de septiembre de 2026 / 7.DEC.2026
+    # Groups: 1 the day, 2 the separator, 3 the empty dot marker, 4 the month,
+    # 5 the year.
+    for m in re.finditer(r"(?<!\d)%s%s%s(%s{3,12})\.?%s%s%s(\d{4})"
+                         % (_DAY, _OF, _SEP_DAY, _L, _PAIRED, _OF, _SEP_YEAR), s, re.U):
+        if m.group(4).lower() in _MONTHS:
+            found.append((m.start(), (int(m.group(5)), _MONTHS[m.group(4).lower()],
+                                      int(m.group(1)))))
+    for m in re.finditer(r"(%s{3,12})\.?\s+(\d{1,2}),?\s+(\d{4})" % _L, s, re.U):  # March 20, 2026
+        if m.group(1).lower() in _MONTHS:
+            found.append((m.start(), (int(m.group(3)), _MONTHS[m.group(1).lower()],
+                                      int(m.group(2)))))
+    # The earliest date written. A numeric date that could be either day or
+    # month first (12/05/2026) gives way to the next date, unless it opens a
+    # range whose end that next date is. A future or impossible first date
+    # gives no date: the next one may be an older date the label never meant.
+    found.sort(key=lambda f: f[0])
+    while found:
+        pos, ymd = found[0]
+        try:
+            dt = datetime(*ymd, tzinfo=timezone.utc) if ymd else None
+        except ValueError:
+            dt = None
+        if dt:
+            break
+        head = _AMBIGUOUS_HEAD.match(s, pos)
+        end = _range_follows(s, head.end()) if head else None
+        if end is not None and len(found) > 1 and found[1][0] == end:
+            # A range whose end is the next date: a readable end would be the
+            # wrong date to report, and an unreadable one goes with its start.
+            if found[1][1]:
+                return None
+            found.pop(0)
+        found.pop(0)
+    if not found:
         return None
     if dt > now + timedelta(days=1) or dt.year < 2000:
         return None
-    return dt
+    return dt, pos, s
 
 
-def _parse_numeric_date(s):
+_YEAR_FIRST = (r"(?<![A-Za-z\d.,/-])(\d{4})"
+               r"(?:/(\d{2})/(\d{2})|-(\d{2})-(\d{2})"
+               r")"
+               r"(?!\d)" + _NOT_CJK_RELEASE)
+
+
+def _parse_numeric_date(s, whole_value=False):
+    """(y, m, d) from the first all-digits date in s, or None."""
+    found = _numeric_candidates(s, whole_value)
+    return min(found, key=lambda f: f[0])[1] if found else None
+
+
+def _numeric_candidates(s, whole_value=False):
     """
     (y, m, d) from an all-digits date, or None when the order cannot be known.
 
@@ -1985,20 +2135,40 @@ def _parse_numeric_date(s):
     one returns None, which leaves the listing exactly where it would have been
     before any of this existed.
     """
-    m = re.search(r"\b(\d{1,2})\.(\d{1,2})\.(\d{4})\b", s)
-    if m:
-        d, mo, y = (int(g) for g in m.groups())
-        return (y, mo, d) if 1 <= mo <= 12 else None
+    # The first date written wins, whichever form it takes: in a range or a
+    # line with two dates the first is the one the page means
+    # ("16/09/2026 – 2026/09/20").
+    found = []
 
-    m = re.search(r"\b(\d{1,2})[/-](\d{1,2})[/-](\d{4})\b", s)
+    # Year first: 2026/12/07, 2026-12-07, "2026. 12. 7.". No country writes the
+    # day before the month after a leading year, so this order is safe. The year
+    # must not follow another date's separator, or "01.09.2026 - 05.10.2026"
+    # would read its first year as the start of a year-first date.
+    for m in re.finditer(_YEAR_FIRST, s):
+        y, mo, d = [int(g) for g in m.groups() if g is not None]
+        found.append((m.start(), (y, mo, d) if 1 <= mo <= 12 else None))
+    # 2026.12.07 or 2026/1/2 only as the whole value, the way a meta or time tag
+    # gives it; in running text both are release numbers far more often.
+    m = re.fullmatch(r"(\d{4})(?:\.(\d{2})\.(\d{2})|/(\d{1,2})/(\d{1,2}))",
+                     s.strip()) if whole_value else None
     if m:
+        y, mo, d = [int(g) for g in m.groups() if g is not None]
+        found.append((0, (y, mo, d) if 1 <= mo <= 12 else None))
+
+    for m in re.finditer(r"\b(\d{1,2})\.(\d{1,2})\.(\d{4})\b", s):
+        d, mo, y = (int(g) for g in m.groups())
+        found.append((m.start(), (y, mo, d) if 1 <= mo <= 12 else None))
+
+    for m in re.finditer(r"\b(\d{1,2})[/-](\d{1,2})[/-](\d{4})\b", s):
         a, b, y = (int(g) for g in m.groups())
         if a > 12 and 1 <= b <= 12:
-            return (y, b, a)          # first number cannot be a month
-        if b > 12 and 1 <= a <= 12:
-            return (y, a, b)          # second cannot be, so the first is
-        return None                   # both under 13: unknowable, so not read
-    return None
+            got = (y, b, a)           # first number cannot be a month
+        elif b > 12 and 1 <= a <= 12:
+            got = (y, a, b)           # second cannot be, so the first is
+        else:
+            got = None                # both under 13: unknowable, so not read
+        found.append((m.start(), got))
+    return found
 
 
 # Where a page states its own date, best evidence first.
@@ -2032,10 +2202,80 @@ _DATE_LABELS = "|".join([
     r"p[äa]ivitetty", r"julkaistu",
     r"son\s+g[üu]ncelleme", r"g[üu]ncellendi", r"yay[ıi]nland[ıi]",
     r"ultima\s+actualizare", r"actualizat", r"publicat",
+    r"snapshot\s+date", r"snapshot",
+    r"последнее\s+обновление", r"дата\s+публикации", r"обновлено", r"опубликовано",
+    r"останнє\s+оновлення", r"дата\s+публікації", r"оновлено", r"опубліковано",
+    r"更新时间", r"更新時間", r"更新日期", r"发布时间", r"發布時間", r"发布日期",
+    r"發佈日期", r"发布于", r"發佈於", r"更新于", r"更新於",
+    r"最終更新日時", r"最終更新日", r"最終更新", r"更新日時", r"更新日", r"公開日時",
+    r"公開日", r"投稿日時", r"投稿日",
+    r"최종\s*수정일", r"수정일", r"게시일", r"작성일", r"등록일", r"업데이트",
+    r"آخر\s+تحديث", r"تاريخ\s+النشر", r"نشر\s+في", r"تم\s+التحديث",
 ])
 
+_GENERIC_LABEL = re.compile(r"snapshot(?:\s+date)?|업데이트", re.I)
+
+
+_WEEKDAYS = {"monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday",
+             "mon", "tue", "tues", "wed", "thu", "thur", "thurs", "fri", "sat", "sun",
+             # Spanish, French, German, Portuguese, Italian, Dutch
+             "lunes", "martes", "miércoles", "jueves", "viernes", "sábado", "domingo",
+             "lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche",
+             "montag", "dienstag", "mittwoch", "donnerstag", "freitag", "samstag", "sonntag",
+             "segunda", "terça", "quarta", "quinta", "sexta", "segunda-feira", "terça-feira",
+             "quarta-feira", "quinta-feira", "sexta-feira", "feira",
+             "lunedì", "martedì", "mercoledì", "giovedì", "venerdì", "sabato", "domenica",
+             "maandag", "dinsdag", "woensdag", "donderdag", "vrijdag", "zaterdag", "zondag",
+             "lun", "mié", "mer", "jeu", "ven", "sam", "dim", "mo", "di", "mi", "do",
+             "fr", "sa", "so", "seg", "ter", "qua", "qui", "sex", "sáb", "dom",
+             "gio", "sab", "ma", "wo", "vr", "za", "zo",
+             # Norwegian, Danish, Swedish, Finnish, Romanian, Turkish, Indonesian, Polish
+             "mandag", "tirsdag", "onsdag", "torsdag", "fredag", "lørdag", "søndag",
+             "måndag", "tisdag", "lördag", "söndag",
+             "maanantai", "tiistai", "keskiviikko", "torstai", "perjantai", "lauantai", "sunnuntai",
+             "luni", "marți", "marti", "miercuri", "joi", "vineri", "sâmbătă", "sambata", "duminică", "duminica",
+             "pazartesi", "salı", "çarşamba", "perşembe", "cuma", "cumartesi", "pazar",
+             "senin", "selasa", "rabu", "kamis", "jumat", "sabtu", "minggu",
+             "poniedziałek", "wtorek", "środa", "czwartek", "piątek", "sobota", "niedziela",
+             # Arabic, Russian, Ukrainian
+             "الأحد", "الاثنين", "الإثنين", "الثلاثاء", "الأربعاء", "الخميس", "الجمعة", "السبت",
+             "понедельник", "вторник", "среда", "четверг", "пятница", "суббота", "воскресенье",
+             "пн", "вт", "ср", "чт", "пт", "сб", "вс",
+             "понеділок", "вівторок", "середа", "четвер", "пʼятниця", "п'ятниця", "субота",
+             "неділя", "нд"}
+
+
+def _words(text):
+    """Words, keeping "п'ятниця" and "segunda-feira" whole."""
+    return re.findall(r"[^\W\d_]+(?:['ʼ’-][^\W\d_]+)*", text, re.U)
+
+
+_DATE_FILLERS = {"st", "nd", "rd", "th", "of", "de", "del", "du", "den", "der", "a", "г"}
+
+
+def _date_leads(text, dt):
+    """
+    True when the text after a generic label opens with its date: a number or a
+    month name first, and no other year ahead of the date's own. "Snapshot
+    2019 report, 7 Dec 2026" and "Snapshot of the network, 3 March 2019" fail.
+    """
+    text = re.sub(r"^[^\w]+", "", text)
+    first = re.match(r"[^\W\d_]+(?:['ʼ’-][^\W\d_]+)*", text, re.U)
+    if first and first.group(0).lower() in _WEEKDAYS:
+        text = re.sub(r"^[.,،\s]+", "", text[first.end():])
+        first = re.match(r"[^\W\d_]+(?:['ʼ’-][^\W\d_]+)*", text, re.U)
+    if not (text[:1].isdigit() or (first and first.group(0).lower() in _MONTHS)):
+        return False
+    year = re.search(r"(?<!\d)\d{4}(?!\d)", text)
+    if not year or int(year.group(0)) != dt.year:
+        return False
+    # Only the date's own words before its year: "12 projects tracked since
+    # 7 Dec 2026" opens with a number that is not the date.
+    words = _words(text[:year.start()])
+    return all(w.lower() in _MONTHS or w.lower() in _DATE_FILLERS for w in words)
+
 _TEXT_DATE_RE = re.compile(
-    r"(%s)\s*[:\-–]?\s*(?=([0-9%s][^<\n|·•]{5,32}))" % (_DATE_LABELS, _L[1:-1]),
+    r"(%s)\s*[:：\-–]?\s*(?=((?:[^\w<\n]{1,3}\s*)?(?:\d|%s)[^<\n|·•]{5,48}))" % (_DATE_LABELS, _L),
     re.I | re.U)
 
 
@@ -2063,24 +2303,39 @@ def page_date_signals(html, headers, now, text=None):
                 stack.extend(node)
             elif isinstance(node, dict):
                 for key in ("dateModified", "datePublished"):
-                    dt = _parse_date_loose(node.get(key), now)
+                    dt = _parse_date_loose(node.get(key), now, whole_value=True)
                     if dt:
                         out.append((dt, "the page's own %s" % key))
                 stack.extend(v for v in node.values() if isinstance(v, (dict, list)))
 
     for prop in _META_DATE_PROPS:
-        dt = _parse_date_loose(meta_content(html, prop), now)
+        dt = _parse_date_loose(meta_content(html, prop), now, whole_value=True)
         if dt:
             out.append((dt, "the page's %s tag" % prop))
 
     for raw in re.findall(r'<time[^>]+datetime=["\']([^"\']+)["\']', html, re.I)[:20]:
-        dt = _parse_date_loose(raw, now)
+        dt = _parse_date_loose(raw, now, whole_value=True)
         if dt:
             out.append((dt, "a date marked up on the page"))
 
     words = text if text is not None else readable_page(html)["text"]
     for m in _TEXT_DATE_RE.finditer(words[:4000]):
-        dt = _parse_date_loose(m.group(2), now)
+        cjk = bool(_CJK.search(m.group(1)))
+        generic = _GENERIC_LABEL.fullmatch(_clean(m.group(1)))
+        after = m.group(2)
+        # The other labels read the 32 characters main always read, more only
+        # when a weekday opens the date ("miércoles, 16 de septiembre de 2026").
+        lead = re.match(r"[^\w]*([^\W\d_]+(?:['ʼ’-][^\W\d_]+)*)", after, re.U)
+        if not generic and not (lead and lead.group(1).lower() in _WEEKDAYS):
+            after = after[:33 if after[:1].isdigit() or not after[:1].isalpha() else 32]
+        dt = _parse_date_loose(after, now, cjk=cjk)
+        # A bare "snapshot" or "업데이트" next to today's date is as likely a
+        # header clock or a page built on request as a real update, so those
+        # two labels get the same today-or-yesterday discard as an unlabelled date.
+        # Those two also count only right before a date ("SNAPSHOT 7.DEC.2026"),
+        # never a date somewhere in the sentence after them.
+        if dt and generic and ((now - dt).days < 2 or not _date_leads(m.group(2), dt)):
+            continue
         if dt:
             out.append((dt, 'the page\'s "%s" line' % _clean(m.group(1)).lower()))
 
@@ -2135,8 +2390,17 @@ NEWS_MIN_DATES = 2
 # is as likely to be a founding date as a post. On a page of dated items the
 # newest one is the signal; an old founding date loses to it by construction.
 _BARE_DATE_RE = re.compile(
-    r"(?:%s%s\s+%s{3,12}\.?%s\s+\d{4})|(?:%s{3,12}\.?\s+\d{1,2},?\s+\d{4})"
-    % (r"\d{1,2}", r"(?:\.|\s+de|\s+of)?", r"[^\W\d_]", r"(?:\s+de)?", r"[^\W\d_]"),
+    r"(?:%s%s\s+%s{3,12}\.?%s%s[,،]?\s+\d{4})|(?:%s{3,12}\.?\s+\d{1,2},?\s+\d{4})"
+    % (r"\d{1,2}", r"(?:\.|\s+de|\s+of)?", r"[^\W\d_]", _PAIRED, r"(?:\s+de)?", r"[^\W\d_]")
+    # 2026年12月7日 / 2026년 12월 7일
+    + r"|(?:\d{4}\s*[年년]\s*\d{1,2}\s*[月월]\s*\d{1,2}\s*[日일])"
+    # Year first: 2026/12/07, 2026-12-07, "2026. 12. 7.". Not 2024.04.01 unlabelled:
+    # on a releases page that is a version number.
+    + r"|(?:(?<![A-Za-z\d.,/-])\d{4}(?:/\d{2}/\d{2}|-\d{2}-\d{2})(?!\d)" + _NOT_CJK_RELEASE + r")"
+    # Compact, the same separator on both sides: 7.DEC.2026, 07-Dec-2026, 7/dec/2026
+    + r"|(?:(?<!\d)\d{1,2}\.[^\W\d_]{3,12}\.\d{4})"
+    + r"|(?:(?<!\d)\d{1,2}-[^\W\d_]{3,12}-\d{4})"
+    + r"|(?:(?<!\d)\d{1,2}/[^\W\d_]{3,12}/\d{4})",
     re.U)
 
 
@@ -2195,8 +2459,13 @@ def news_page_dates(url, now):
     out = [(dt, lbl) for dt, lbl in page_date_signals(html, headers, now)
            if lbl != "the server's Last-Modified header"]
     words = readable_page(html)["text"]
-    for raw in _BARE_DATE_RE.findall(words[:12000]):
-        dt = _parse_date_loose(raw, now)
+    cjk = len(_CJK.findall(words[:12000])) >= 20
+    bare = _BARE_DATE_RE.findall(words[:12000])
+    if cjk:
+        bare += [m.group(0) for m in re.finditer(_CJK_DOTTED, words[:12000])]
+        bare += [m.group(0) for m in re.finditer(_KO_SPACED, words[:12000])]
+    for raw in bare:
+        dt = _parse_date_loose(raw, now, cjk=cjk)
         # Today's date, unlabelled, is a header widget far more often than a
         # post: news templates print the current date above the masthead, and
         # believing it would score every such site as updated this morning.
