@@ -2010,8 +2010,19 @@ _NOT_RELEASE = r"(?!\s*(?:버전|版本|版|リリース|릴리스|릴리즈|(?i
 _NOT_CJK_RELEASE = r"(?!\s*(?:버전|版本|版|リリース|릴리스|릴리즈))"
 # 2026. 12. 7., the Korean way, only on Korean or other CJK text: elsewhere
 # "Top 10 of 2025. 1. 2. 3." is a list.
+_VERSION_BEFORE = re.compile(r"(?:버전|版本|版|リリース|릴리스|릴리즈|(?i:version|ver\.?|release|build|v))\s*$")
+
+
+def _cjk_dates(s):
+    """The CJK-style dates in s, leaving out release numbers ("版本 2025.03.01")."""
+    for rx in (_CJK_DOTTED, _KO_SPACED):
+        for m in re.finditer(rx, s):
+            if not _VERSION_BEFORE.search(s[max(0, m.start() - 12):m.start()]):
+                yield m
+
+
 _KO_SPACED = r"(?<![\d.])(\d{4})\.\s(\d{1,2})\.\s(\d{1,2})\.(?!\d)"
-_CJK_DOTTED = (r"(?<![A-Za-z\d./-])(\d{4})(?P<s>[./-])(\d{1,2})(?P=s)(\d{1,2})(?![./-]?\d)"
+_CJK_DOTTED = (r"(?<![A-Za-z\d./-])(\d{4})(?P<s>[./-])(\d{1,2})(?P=s)(\d{1,2})(?![./-]?\w)"
                + _NOT_RELEASE)
 
 
@@ -2056,10 +2067,8 @@ def _date_with_pos(raw, now, whole_value=False, cjk=False):
 
     found = _numeric_candidates(s, whole_value)
     if cjk:
-        for m in re.finditer(_CJK_DOTTED, s):
-            found.append((m.start(), (int(m.group(1)), int(m.group(3)), int(m.group(4)))))
-        for m in re.finditer(_KO_SPACED, s):
-            found.append((m.start(), tuple(int(g) for g in m.groups())))
+        for m in _cjk_dates(s):
+            found.append((m.start(), tuple(int(g) for g in m.groups() if g and g.isdigit())))
     m = re.search(r"(\d{4})-(\d{2})-(\d{2})" + _NOT_CJK_RELEASE, s)                       # ISO
     if m:
         found.append((m.start(), tuple(int(g) for g in m.groups())))
@@ -2275,7 +2284,7 @@ def _date_leads(text, dt):
     return all(w.lower() in _MONTHS or w.lower() in _DATE_FILLERS for w in words)
 
 _TEXT_DATE_RE = re.compile(
-    r"(%s)\s*[:：\-–]?\s*(?=((?:[^\w<\n]{1,3}\s*)?(?:\d|%s)[^<\n|·•]{5,48}))" % (_DATE_LABELS, _L),
+    r"(?<![^\W\d_])(%s)(?![^\W\d_])\s*[:：\-–]?\s*(?=((?:[^\w<\n]{1,3}\s*)?(?:\d|%s)[^<\n|·•]{5,48}))" % (_DATE_LABELS, _L),
     re.I | re.U)
 
 
@@ -2325,8 +2334,15 @@ def page_date_signals(html, headers, now, text=None):
         after = m.group(2)
         # The other labels read the 32 characters main always read, more only
         # when a weekday opens the date ("miércoles, 16 de septiembre de 2026").
-        lead = re.match(r"[^\w]*([^\W\d_]+(?:['ʼ’-][^\W\d_]+)*)", after, re.U)
-        if not generic and not (lead and lead.group(1).lower() in _WEEKDAYS):
+        lead = re.match(r"[^\w]*([^\W\d_]+(?:['ʼ’-][^\W\d_]+)*)([.,،]?)\s*(\d|[^\W\d_]+)?",
+                        after, re.U)
+        # A full weekday name, or an abbreviation with its dot or comma, right
+        # before the day or month: "so far" and "Sat with partners" are words.
+        weekday = bool(lead and lead.group(1).lower() in _WEEKDAYS
+                       and (len(lead.group(1)) > 3 or lead.group(2))
+                       and lead.group(3)
+                       and (lead.group(3).isdigit() or lead.group(3).lower() in _MONTHS))
+        if not generic and not weekday:
             after = after[:33 if after[:1].isdigit() or not after[:1].isalpha() else 32]
         dt = _parse_date_loose(after, now, cjk=cjk)
         # A bare "snapshot" or "업데이트" next to today's date is as likely a
@@ -2462,8 +2478,7 @@ def news_page_dates(url, now):
     cjk = len(_CJK.findall(words[:12000])) >= 20
     bare = _BARE_DATE_RE.findall(words[:12000])
     if cjk:
-        bare += [m.group(0) for m in re.finditer(_CJK_DOTTED, words[:12000])]
-        bare += [m.group(0) for m in re.finditer(_KO_SPACED, words[:12000])]
+        bare += [m.group(0) for m in _cjk_dates(words[:12000])]
     for raw in bare:
         dt = _parse_date_loose(raw, now, cjk=cjk)
         # Today's date, unlabelled, is a header widget far more often than a

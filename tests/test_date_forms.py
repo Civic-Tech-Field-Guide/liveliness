@@ -497,3 +497,20 @@ def test_labels_read_what_main_read(text):
 @pytest.mark.parametrize("raw", ["05/06/2026 - 2026 recap (2026-11-30)", "7/12/2026 - 9/12/2026 2026-11-30"])
 def test_a_range_needs_its_end_to_be_the_next_date(raw):
     assert day(raw) == "2026-11-30"
+
+
+@pytest.mark.parametrize("text", [
+    "Posted so far: forty projects; founded 12 May 2019",
+    "Updated: so the map shows elections held 30 November 2026",
+    "Published: Sun Times story about our work on 3 March 2019",
+    "Publications: Report, 3 March 2026",
+    "Publicaties: Rapport, 3 maart 2026",
+])
+def test_words_that_only_look_like_weekdays_or_labels(text):
+    assert core.page_date_signals("", {}, NOW, text=text) == []
+
+
+def test_release_word_before_a_cjk_number():
+    text = "版本说明 版本说明 版本说明 版本说明 版本说明 Version 2024.10.12 and 版本 2025.03.01 2025.03.01-beta"
+    assert list(core._cjk_dates(text)) == []
+    assert core.page_date_signals("", {}, NOW, text="更新于 版本 2025.03.01") == []
