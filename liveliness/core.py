@@ -2004,7 +2004,7 @@ _RANGE_AFTER = re.compile(r"\s*(?:[-–—]|to\b|until\b|bis\b|au\b|al\b|tot\b)\
 # 2026.12.05 is the everyday way to write a date.
 _CJK = re.compile(r"[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]")
 # Not a release: "v2024.10.12", "2024.10.12 릴리스", "2025.3.1 版本".
-_CJK_DOTTED = (r"(?<![A-Za-z\d.])(\d{4})\.(\d{1,2})\.(\d{1,2})(?!\.?\d)"
+_CJK_DOTTED = (r"(?<![A-Za-z\d./-])(\d{4})(?P<s>[./-])(\d{1,2})(?P=s)(\d{1,2})(?![./-]?\d)"
                r"(?!\s*(?:버전|版本|版|リリース|릴리스|릴리즈|(?i:ver|version|release|build|v\d)))")
 
 
@@ -2036,7 +2036,7 @@ def _date_with_pos(raw, now, whole_value=False, cjk=False):
     found = _numeric_candidates(s, whole_value)
     if cjk:
         for m in re.finditer(_CJK_DOTTED, s):
-            found.append((m.start(), tuple(int(g) for g in m.groups())))
+            found.append((m.start(), (int(m.group(1)), int(m.group(3)), int(m.group(4)))))
     m = re.search(r"(\d{4})-(\d{2})-(\d{2})", s)                       # ISO
     if m:
         found.append((m.start(), tuple(int(g) for g in m.groups())))
@@ -2256,10 +2256,8 @@ def _date_opens(text, now, cjk=False):
     prefix = re.sub(r"([^\W\d_]+)\.?\s+\d{4}\b",
                     lambda m: " " if m.group(1).lower() in _MONTHS else m.group(0), prefix)
     # A clock time may come first: "Updated 10:30 GMT, 7 December 2026".
-    prefix = re.sub(r"\b\d{1,2}[:.h]\d{2}(?:\s*[ap]\.?m\.?)?(?:\s*(?:gmt|utc|[a-z]{2,4}t)"
+    prefix = re.sub(r"\b\d{1,2}(?:[:.h]\d{2}(?::\d{2})?)?(?:\s*[ap]\.?m\.?)?(?:\s*(?:gmt|utc|[a-z]{2,4}t)"
                     r"(?:[+-]\d{1,2})?)?", " ", prefix, flags=re.I)
-    if re.search(r"\d", prefix):
-        return False
     return all(w.lower() in _MONTHS or w.lower() in _WEEKDAYS or w.lower() in _LEAD_WORDS
                or w.lower() in _DATE_FILLERS
                for w in _words(prefix))

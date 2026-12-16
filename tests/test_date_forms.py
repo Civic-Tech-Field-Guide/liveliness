@@ -427,3 +427,20 @@ def test_snapshot_date_label_with_today_is_a_clock():
 @pytest.mark.parametrize("raw", ["05/06/2026 - Dec 2026", "05/06/2026 - 20 Dec 2026"])
 def test_a_month_after_a_dash_is_still_a_range(raw):
     assert day(raw) is None
+
+
+@pytest.mark.parametrize("text, want", [
+    ("Updated 10:30:15 GMT, 7 Dec 2026", "2026-12-07"),
+    ("Updated 3pm, 7 Dec 2026", "2026-12-07"),
+    ("更新日：2026/12/7", "2026-12-07"),
+    ("发布时间：2026-12-7", "2026-12-07"),
+])
+def test_seconds_bare_hours_and_cjk_year_first(text, want):
+    got = [dt.strftime("%Y-%m-%d") for dt, _ in core.page_date_signals("", {}, NOW, text=text)]
+    assert want in got
+
+
+@pytest.mark.parametrize("text", ["Published: 3–5 December 2026", "Updated 3 - 5 Dec 2026",
+                                  "Published: 30 Nov – 3 Dec 2026", "Published: Nov 30 - Dec 3, 2026"])
+def test_a_range_after_a_label_still_gives_a_date(text):
+    assert core.page_date_signals("", {}, NOW, text=text)
