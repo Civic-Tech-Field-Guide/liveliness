@@ -2010,8 +2010,10 @@ _NOT_RELEASE = r"(?!\s*(?:버전|版本|版|リリース|릴리스|릴리즈|(?i
 _NOT_CJK_RELEASE = r"(?!\s*(?:버전|版本|版|リリース|릴리스|릴리즈))"
 # 2026. 12. 7., the Korean way, only on Korean or other CJK text: elsewhere
 # "Top 10 of 2025. 1. 2. 3." is a list.
-_VERSION_BEFORE = re.compile(r"(?:버전|版本|第\s*\d+\s*版|リリース|릴리스|릴리즈"
-                             r"|(?i:\b(?:version|ver\.?|release|build|v)))\s*[:：]?\s*$")
+# "Release" also opens press releases ("プレスリリース", "Press release"), so
+# only words that mean a version count here.
+_VERSION_BEFORE = re.compile(r"(?:버전|版本|第\s*\d+\s*版|릴리스|릴리즈"
+                             r"|(?i:\b(?:version|ver\.?|build|v)))\s*[:：]?\s*$")
 
 
 def _cjk_dates(s):
@@ -2094,6 +2096,12 @@ def _date_with_pos(raw, now, whole_value=False, cjk=False):
     # month first (12/05/2026) gives way to the next date, unless it opens a
     # range whose end that next date is. A future or impossible first date
     # gives no date: the next one may be an older date the label never meant.
+    if cjk:
+        # On CJK pages a version number comes in every year-first shape
+        # ("版本：2025/03/01", "2025-03-01-beta"), so all of them get the check.
+        found = [f for f in found
+                 if not _VERSION_BEFORE.search(s[max(0, f[0] - 12):f[0]])
+                 and not re.match(r"\d{4}[./-]\d{1,2}[./-]\d{1,2}-[A-Za-z]", s[f[0]:])]
     found.sort(key=lambda f: f[0])
     while found:
         pos, ymd = found[0]
@@ -2206,12 +2214,12 @@ _DATE_LABELS = "|".join([
     r"[úu]ltima\s+atualiza[çc][ãa]o", r"atualizado\s+em", r"publicado\s+em",
     r"ultimo\s+aggiornamento", r"aggiornato\s+il", r"pubblicato\s+il",
     r"laatst\s+bijgewerkt", r"bijgewerkt\s+op", r"gepubliceerd\s+op",
-    r"senast\s+uppdaterad", r"uppdaterad", r"publicerad",
+    r"senast\s+uppdaterad", r"uppdaterad(?:es|e)?", r"publicerad(?:es|e)?",
     r"sist\s+oppdatert", r"oppdatert", r"publisert",
     r"senest\s+opdateret", r"opdateret", r"offentliggjort",
     r"p[äa]ivitetty", r"julkaistu",
     r"son\s+g[üu]ncelleme", r"g[üu]ncellendi", r"yay[ıi]nland[ıi]",
-    r"ultima\s+actualizare", r"actualizat", r"publicat",
+    r"ultima\s+actualizare", r"actualizat[ăa]?", r"publicat[ăa]?",
     r"snapshot\s+date", r"snapshot",
     r"последнее\s+обновление", r"дата\s+публикации", r"обновлено", r"опубликовано",
     r"останнє\s+оновлення", r"дата\s+публікації", r"оновлено", r"опубліковано",
@@ -2288,9 +2296,11 @@ def _date_leads(text, dt):
 # inside such a word ("Publications"). Chinese, Japanese and Korean labels sit
 # inside longer phrases ("页面更新时间") and need no boundary.
 _LATIN_LETTER = r"[^\W\d_\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]"
+# Arabic attaches its conjunctions to the next word ("وتم التحديث").
+_LETTER_BEFORE = r"[^\W\d_\u0600-\u06ff\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]"
 
 _TEXT_DATE_RE = re.compile(
-    r"(?<!%s)(%s)(?!%s)\s*[:：\-–]?\s*(?=((?:[^\w<\n]{1,3}\s*)?(?:\d|%s)[^<\n|·•]{5,48}))" % (_LATIN_LETTER, _DATE_LABELS, _LATIN_LETTER, _L),
+    r"(?<!%s)(%s)(?!%s)\s*[:：\-–]?\s*(?=((?:[^\w<\n]{1,3}\s*)?(?:\d|%s)[^<\n|·•]{5,48}))" % (_LETTER_BEFORE, _DATE_LABELS, _LATIN_LETTER, _L),
     re.I | re.U)
 
 
@@ -2344,10 +2354,11 @@ def page_date_signals(html, headers, now, text=None):
                         after, re.U)
         # A full weekday name, or an abbreviation with its dot or comma, right
         # before the day or month: "so far" and "Sat with partners" are words.
-        weekday = bool(lead and lead.group(1).lower() in _WEEKDAYS
-                       and (len(lead.group(1)) > 3 or lead.group(2))
-                       and lead.group(3)
-                       and (lead.group(3).isdigit() or lead.group(3).lower() in _MONTHS))
+        # A full name may be followed by "the" ("Wednesday the 16th of").
+        weekday = bool(lead and lead.group(1).lower() in _WEEKDAYS and (
+            len(lead.group(1)) > 3
+            or (lead.group(2) and lead.group(3)
+                and (lead.group(3).isdigit() or lead.group(3).lower() in _MONTHS))))
         if not generic and not weekday:
             after = after[:33 if after[:1].isdigit() or not after[:1].isalpha() else 32]
         dt = _parse_date_loose(after, now, cjk=cjk)

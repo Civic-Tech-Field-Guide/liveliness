@@ -529,3 +529,16 @@ def test_a_release_word_with_a_colon(text):
 @pytest.mark.parametrize("text", ["页面更新时间：2025年3月1日", "最后更新于 2025年3月1日", "작성일자: 2025.03.01"])
 def test_cjk_labels_inside_longer_phrases(text):
     assert core.page_date_signals("", {}, NOW, text=text)
+
+
+@pytest.mark.parametrize("text", ["Actualizată: 3 martie 2026", "Publicată la 3 martie 2026",
+                                  "Uppdaterades 3 mars 2026", "وتم التحديث في 3 مارس 2026",
+                                  "更新日 ニュースリリース 2025.03.01", "更新日 プレスリリース 2025.03.01",
+                                  "Updated: Wednesday the 16th of September 2026 at our annual meeting"])
+def test_labels_and_captions_the_old_scorer_read(text):
+    assert core.page_date_signals("", {}, NOW, text=text)
+
+
+@pytest.mark.parametrize("text", ["更新于 版本：2025/03/01", "更新于 版本 2025-03-01", "更新于 2025-03-01-beta"])
+def test_every_year_first_version_number_on_cjk_pages(text):
+    assert core.page_date_signals("", {}, NOW, text=text) == []
