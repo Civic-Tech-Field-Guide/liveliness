@@ -2016,15 +2016,17 @@ _CJK_DOTTED = (r"(?<![A-Za-z\d./-])(\d{4})(?P<s>[./-])(\d{1,2})(?P=s)(\d{1,2})(?
 
 
 def _range_follows(s, at):
-    """True when another date follows a dash at s[at]: a month, or a number
-    that isn't a time ("- 20 Dec", "- 20/06/2026"; not "- Sala 3", "- 9am")."""
+    """Where the date after a dash at s[at] starts, or None when what follows
+    is not a date ("- 20 Dec" and "- 20/06/2026" are; "- Sala 3", "- 9am" not)."""
     m = _RANGE_AFTER.match(s, at)
     if not m:
-        return False
+        return None
     w = re.match(r"[^\W\d_]+", s[m.end():], re.U)
     if w and w.group(0).lower() not in _MONTHS:
-        return False
-    return not re.match(r"\d{1,2}\s*[ap]\.?m\b", s[m.end():], re.I)
+        return None
+    if re.match(r"\d{1,2}\s*[ap]\.?m\b", s[m.end():], re.I):
+        return None
+    return m.end()
 
 
 def _parse_date_loose(raw, now, whole_value=False, cjk=False):
@@ -2092,8 +2094,13 @@ def _date_with_pos(raw, now, whole_value=False, cjk=False):
         if dt:
             break
         head = _AMBIGUOUS_HEAD.match(s, pos)
-        if head and _range_follows(s, head.end()):
-            return None
+        end = _range_follows(s, head.end()) if head else None
+        if end is not None and len(found) > 1 and found[1][0] == end:
+            # A range whose end is the next date: a readable end would be the
+            # wrong date to report, and an unreadable one goes with its start.
+            if found[1][1]:
+                return None
+            found.pop(0)
         found.pop(0)
     if not found:
         return None
@@ -2238,63 +2245,9 @@ _WEEKDAYS = {"monday", "tuesday", "wednesday", "thursday", "friday", "saturday",
              "неділя", "нд"}
 
 
-# Words that may stand between a label and its date.
-_LEAD_WORDS = {"on", "am", "den", "le", "el", "em", "il", "op", "pada", "at", "de", "du",
-               "by", "von", "par", "por", "door", "di", "da", "från", "af", "في", "в", "о",
-               "as", "of", "in", "per", "ca", "approx", "since", "seit", "desde", "depuis",
-               "approximately", "around", "circa", "gmt", "utc",
-               "date", "time", "today", "yesterday", "datum", "fecha", "hoy", "ayer",
-               "heute", "gestern", "aujourd'hui", "hier", "hoje", "ontem", "oggi", "ieri",
-               "vandaag", "gisteren", "zeit", "heure"}
-
-
 def _words(text):
     """Words, keeping "п'ятниця" and "segunda-feira" whole."""
     return re.findall(r"[^\W\d_]+(?:['ʼ’-][^\W\d_]+)*", text, re.U)
-
-
-_BYLINE = re.compile(r"^(?:by|in|von|par|por|door|di|da)\s+(?:[^\s,\d]+\s+){0,3}?[^\s,\d]+"
-                     r"(?:\s*,\s*(?-i:[A-Z])[^\s,\d]*){0,4}"
-                     r"(?:\s*,|\s+(?:on|am|le|el|em|il|op|den)|\s*$)\s*", re.I | re.U)
-
-
-def _date_opens(text, now, cjk=False):
-    """
-    True when nothing but a weekday, a connector or a short byline stands
-    between the label and its date: "Posted by Jane Smith on 30 Nov 2026"
-    counts, "Updated by the team in Geneva, which met 3 March 2019" and
-    "Published 2 reports in 2025; next 3 March 2026" do not.
-    """
-    got = _date_with_pos(text, now, cjk=cjk)
-    if not got:
-        return False
-    _, pos, cleaned = got
-    prefix = _BYLINE.sub("", re.sub(r"^[^\w]+", "", cleaned[:pos]))
-    # An impossible numeric date the parser already passed over ("31/02/2026").
-    prefix = re.sub(r"\b\d{1,4}[./-]\d{1,2}[./-]\d{2,4}\b", " ", prefix)
-    # A relative time or a month and year may come first: "Updated: 2 days
-    # ago (7 Dec 2026)", "Last updated: Dec 2026, 3 Dec 2026".
-    prefix = re.sub(r"\b\d+\s+(?:minutes?|mins?|hours?|hrs?|days?|weeks?|months?|years?)\s+ago\b",
-                    " ", prefix, flags=re.I)
-    prefix = re.sub(r"([^\W\d_]+)\.?\s+\d{4}\b",
-                    lambda m: " " if m.group(1).lower() in _MONTHS else m.group(0), prefix)
-    # A clock time may come first: "Updated 10:30 GMT, 7 December 2026".
-    prefix = re.sub(r"\b\d{1,2}(?:[:.h]\d{2}(?::\d{2})?)?(?:\s*[ap]\.?m\.?)?(?:\s*(?:gmt|utc|cet|cest|eet|eest|wet|west|bst|ist|est|edt|cst|cdt|mst|mdt|pst|pdt|jst|kst|aest|aedt)"
-                    r"(?:[+-]\d{1,2})?)?", " ", prefix, flags=re.I)
-    words = _words(prefix)
-    # "the" only right before the date ("the 7th of December"); a two-letter
-    # weekday only with its dot ("Mo., 30.11.2026"), since "so" and "do" are words.
-    if words and words[-1].lower() == "the":
-        words = words[:-1]
-    if any(w.lower() == "the" for w in words):
-        return False
-    for w in words:
-        if len(w) <= 2 and w.lower() in _WEEKDAYS and w.lower() not in _LEAD_WORDS \
-                and not re.search(r"\b%s\." % re.escape(w), prefix):
-            return False
-    return all(w.lower() in _MONTHS or w.lower() in _WEEKDAYS or w.lower() in _LEAD_WORDS
-               or w.lower() in _DATE_FILLERS
-               for w in words)
 
 
 _DATE_FILLERS = {"st", "nd", "rd", "th", "of", "de", "del", "du", "den", "der", "a", "г"}
@@ -2368,20 +2321,20 @@ def page_date_signals(html, headers, now, text=None):
     words = text if text is not None else readable_page(html)["text"]
     for m in _TEXT_DATE_RE.finditer(words[:4000]):
         cjk = bool(_CJK.search(m.group(1)))
-        dt = _parse_date_loose(m.group(2), now, cjk=cjk)
+        generic = _GENERIC_LABEL.fullmatch(_clean(m.group(1)))
+        after = m.group(2)
+        # The other labels read the 32 characters main always read, more only
+        # when a weekday opens the date ("miércoles, 16 de septiembre de 2026").
+        lead = re.match(r"[^\w]*([^\W\d_]+(?:['ʼ’-][^\W\d_]+)*)", after, re.U)
+        if not generic and not (lead and lead.group(1).lower() in _WEEKDAYS):
+            after = after[:33 if after[:1].isdigit() or not after[:1].isalpha() else 32]
+        dt = _parse_date_loose(after, now, cjk=cjk)
         # A bare "snapshot" or "업데이트" next to today's date is as likely a
         # header clock or a page built on request as a real update, so those
         # two labels get the same today-or-yesterday discard as an unlabelled date.
         # Those two also count only right before a date ("SNAPSHOT 7.DEC.2026"),
         # never a date somewhere in the sentence after them.
-        generic = _GENERIC_LABEL.fullmatch(_clean(m.group(1)))
         if dt and generic and ((now - dt).days < 2 or not _date_leads(m.group(2), dt)):
-            continue
-        # A word straight after a label counts only when it belongs to a date
-        # (a month, a weekday, "on", a byline): "We updated the map for
-        # elections held 30 November 2026" and the label stem inside
-        # "Publications" say nothing about the page itself.
-        if dt and not generic and not _date_opens(m.group(2), now, cjk):
             continue
         if dt:
             out.append((dt, 'the page\'s "%s" line' % _clean(m.group(1)).lower()))

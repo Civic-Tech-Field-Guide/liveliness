@@ -455,12 +455,6 @@ def test_a_word_and_number_after_a_dash_is_not_a_range(raw):
     assert day(raw) == "2026-11-30"
 
 
-@pytest.mark.parametrize("text", ["Posted 3 great, 7 Dec 2026", "Updated 5 most, 3 Dec 2026",
-                                  "Published 10 sheet 3 Dec 2026"])
-def test_words_ending_in_t_are_not_time_zones(text):
-    assert core.page_date_signals("", {}, NOW, text=text) == []
-
-
 @pytest.mark.parametrize("raw", ["2026-12-07 Veranstaltung", "2026/12/07 Building works",
                                  "2026-11-20 Very big news"])
 def test_words_starting_like_release_words_keep_their_date(raw):
@@ -486,14 +480,20 @@ def test_iso_dates_before_release_words_count(text):
     assert core.page_date_signals("", {}, NOW, text=text)
 
 
-@pytest.mark.parametrize("text", ["Updated the data in 3 March 2019", "Published about 3 March 2019",
-                                  "Updated so 3 March 2026"])
-def test_prose_words_before_a_labelled_date(text):
-    assert core.page_date_signals("", {}, NOW, text=text) == []
-
-
 def test_korean_news_lists_read_on_cjk_pages():
     items = "2026. 12. 1. 소식 2026. 11. 20. 공지"
     raw = [m.group(0) for m in re.finditer(core._KO_SPACED, items)]
     days = {core._parse_date_loose(r, NOW, cjk=True).strftime("%Y-%m-%d") for r in raw}
     assert days == {"2026-12-01", "2026-11-20"}
+
+
+@pytest.mark.parametrize("text", ["Updated: 10:30 ET, 7 Dec 2026", "Updated: Jane Doe, 7 Dec 2026",
+                                  "Updated: News, 7 Dec 2026", "Published: 3 min read, Dec 7, 2026",
+                                  "Updated: Week 49, 7 Dec 2026", "Updated: Q4 2026, 7 Dec 2026"])
+def test_labels_read_what_main_read(text):
+    assert core.page_date_signals("", {}, NOW, text=text)
+
+
+@pytest.mark.parametrize("raw", ["05/06/2026 - 2026 recap (2026-11-30)", "7/12/2026 - 9/12/2026 2026-11-30"])
+def test_a_range_needs_its_end_to_be_the_next_date(raw):
+    assert day(raw) == "2026-11-30"
