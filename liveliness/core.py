@@ -1993,7 +1993,7 @@ _SEP_YEAR = r"(?(sep)(?P=sep)|(?(dot)(?:\.|(?<=\.))|[,،]?\s+))"
 _PAIRED = r"(?:/[\u0600-\u06FF]{2,12}(?:\s+[\u0600-\u06FF]{2,12})?)?"
 
 
-_AMBIGUOUS_HEAD = re.compile(r"\d{1,2}[/-]\d{1,2}[/-]\d{4}")
+_AMBIGUOUS_HEAD = re.compile(r"\d[\d./-]*\d")
 # A range only when another date follows the dash: "05/12/2026 - 18h00" is a time.
 _RANGE_AFTER = re.compile(r"\s*(?:[-–—]|to\b|until\b|bis\b|au\b|al\b|tot\b)\s*"
                           r"(?=\d{1,2}[/.-]\d|\d{1,2}\.?\s*[^\W\d_]{3}|[^\W\d_]{3,}\.?\s+\d|\d{4})",
@@ -2003,7 +2003,9 @@ _RANGE_AFTER = re.compile(r"\s*(?:[-–—]|to\b|until\b|bis\b|au\b|al\b|tot\b)\
 # Han, kana and Hangul: pages in Chinese, Japanese and Korean, where
 # 2026.12.05 is the everyday way to write a date.
 _CJK = re.compile(r"[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]")
-_CJK_DOTTED = r"(?<![\d.])(\d{4})\.(\d{1,2})\.(\d{1,2})(?!\.?\d)"
+# Not a release: "v2024.10.12", "2024.10.12 릴리스", "2025.3.1 版本".
+_CJK_DOTTED = (r"(?<![A-Za-z\d.])(\d{4})\.(\d{1,2})\.(\d{1,2})(?!\.?\d)"
+               r"(?!\s*(?:버전|版本|版|リリース|릴리스|릴리즈|ver))")
 
 
 def _parse_date_loose(raw, now, whole_value=False, cjk=False):
@@ -2060,19 +2062,19 @@ def _date_with_pos(raw, now, whole_value=False, cjk=False):
     # range whose end that next date is. A future or impossible first date
     # gives no date: the next one may be an older date the label never meant.
     found.sort(key=lambda f: f[0])
-    while found and found[0][1] is None:
-        head = _AMBIGUOUS_HEAD.match(s, found[0][0])
-        if not head or _RANGE_AFTER.match(s, head.end()):
+    while found:
+        pos, ymd = found[0]
+        try:
+            dt = datetime(*ymd, tzinfo=timezone.utc) if ymd else None
+        except ValueError:
+            dt = None
+        if dt:
             break
+        head = _AMBIGUOUS_HEAD.match(s, pos)
+        if head and _RANGE_AFTER.match(s, head.end()):
+            return None
         found.pop(0)
     if not found:
-        return None
-    pos, ymd = found[0]
-    if not ymd:
-        return None
-    try:
-        dt = datetime(*ymd, tzinfo=timezone.utc)
-    except ValueError:
         return None
     if dt > now + timedelta(days=1) or dt.year < 2000:
         return None
@@ -2229,6 +2231,7 @@ def _words(text):
 
 
 _BYLINE = re.compile(r"^(?:by|in|von|par|por|door|di|da)\s+(?:[^\s,\d]+\s+){0,3}?[^\s,\d]+"
+                     r"(?:\s*,\s*(?-i:[A-Z])[^\s,\d]*){0,4}"
                      r"(?:\s*,|\s+(?:on|am|le|el|em|il|op|den)|\s*$)\s*", re.I | re.U)
 
 
@@ -2244,6 +2247,14 @@ def _date_opens(text, now, cjk=False):
         return False
     _, pos, cleaned = got
     prefix = _BYLINE.sub("", re.sub(r"^[^\w]+", "", cleaned[:pos]))
+    # An impossible numeric date the parser already passed over ("31/02/2026").
+    prefix = re.sub(r"\b\d{1,4}[./-]\d{1,2}[./-]\d{2,4}\b", " ", prefix)
+    # A relative time or a month and year may come first: "Updated: 2 days
+    # ago (7 Dec 2026)", "Last updated: Dec 2026, 3 Dec 2026".
+    prefix = re.sub(r"\b\d+\s+(?:minutes?|mins?|hours?|hrs?|days?|weeks?|months?|years?)\s+ago\b",
+                    " ", prefix, flags=re.I)
+    prefix = re.sub(r"([^\W\d_]+)\.?\s+\d{4}\b",
+                    lambda m: " " if m.group(1).lower() in _MONTHS else m.group(0), prefix)
     # A clock time may come first: "Updated 10:30 GMT, 7 December 2026".
     prefix = re.sub(r"\b\d{1,2}[:.h]\d{2}(?:\s*[ap]\.?m\.?)?(?:\s*(?:gmt|utc|[a-z]{2,4}t)"
                     r"(?:[+-]\d{1,2})?)?", " ", prefix, flags=re.I)

@@ -1,3 +1,4 @@
+import re
 """Dates in compact forms and in non-Latin scripts."""
 from datetime import datetime, timezone
 
@@ -379,3 +380,30 @@ def test_times_articles_hyphenated_weekdays_and_cjk_dots(text, want):
 
 def test_a_dotted_release_number_after_a_latin_label_still_is_not_a_date():
     assert core.page_date_signals("", {}, NOW, text="Updated 2024.10.12") == []
+
+
+def test_cjk_release_tags_are_not_dates():
+    text = "版本发布说明 版本发布说明 版本发布说明 版本发布说明 v2024.10.12 发布 v2025.03.01 发布"
+    assert [m.group(0) for m in re.finditer(core._CJK_DOTTED, text)] == []
+    for t in ["업데이트 2024.10.12 릴리스", "更新于 2025.3.1 版本"]:
+        assert core.page_date_signals("", {}, NOW, text=t) == []
+
+
+@pytest.mark.parametrize("text, want", [
+    ("Posted in News, Events on 7 Dec 2026", "2026-12-07"),
+    ("Updated: 2 days ago (7 Dec 2026)", "2026-12-07"),
+    ("Last updated: Dec 2026, 3 Dec 2026", "2026-12-03"),
+])
+def test_categories_relative_times_and_month_years_before_a_date(text, want):
+    got = [dt.strftime("%Y-%m-%d") for dt, _ in core.page_date_signals("", {}, NOW, text=text)]
+    assert want in got
+
+
+@pytest.mark.parametrize("raw, want", [
+    ("7.13.2026 then 2026-11-30", "2026-11-30"),
+    ("12.25.2026 3 March 2026", "2026-03-03"),
+    ("31/02/2026 3 March 2026", "2026-03-03"),
+    ("2026/13/07 3 March 2026", "2026-03-03"),
+])
+def test_an_impossible_first_date_gives_way(raw, want):
+    assert day(raw) == want
