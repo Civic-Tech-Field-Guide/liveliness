@@ -2004,7 +2004,7 @@ _RANGE_AFTER = re.compile(r"\s*(?:[-–—]|to\b|until\b|bis\b|au\b|al\b|tot\b)\
 # 2026.12.05 is the everyday way to write a date.
 _CJK = re.compile(r"[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]")
 # Not a release: "v2024.10.12", "2024.10.12 릴리스", "2025.3.1 版本".
-_NOT_RELEASE = r"(?!\s*(?:버전|版本|版|リリース|릴리스|릴리즈|(?i:ver|version|release|build|v\d)))"
+_NOT_RELEASE = r"(?!\s*(?:버전|版本|版|リリース|릴리스|릴리즈|(?i:ver(?:sion)?\b|release\b|build\b|v\d)))"
 _CJK_DOTTED = (r"(?<![A-Za-z\d./-])(\d{4})(?P<s>[./-])(\d{1,2})(?P=s)(\d{1,2})(?![./-]?\d)"
                + _NOT_RELEASE)
 
@@ -2235,7 +2235,10 @@ _LEAD_WORDS = {"on", "am", "den", "le", "el", "em", "il", "op", "pada", "at", "d
                "by", "von", "par", "por", "door", "di", "da", "från", "af", "في", "в", "о",
                "as", "of", "in", "per", "ca", "approx", "since", "seit", "desde", "depuis",
                "the", "approximately", "about", "around", "circa", "la", "der", "die", "das",
-               "lo", "o", "a", "gmt", "utc"}
+               "lo", "o", "a", "gmt", "utc",
+               "date", "time", "today", "yesterday", "datum", "fecha", "hoy", "ayer",
+               "heute", "gestern", "aujourd'hui", "hier", "hoje", "ontem", "oggi", "ieri",
+               "vandaag", "gisteren", "data", "ora", "hora", "zeit", "heure"}
 
 
 def _words(text):

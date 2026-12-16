@@ -462,3 +462,16 @@ def test_a_word_and_number_after_a_dash_is_not_a_range(raw):
                                   "Published 10 sheet 3 Dec 2026"])
 def test_words_ending_in_t_are_not_time_zones(text):
     assert core.page_date_signals("", {}, NOW, text=text) == []
+
+
+@pytest.mark.parametrize("raw", ["2026-12-07 Veranstaltung", "2026/12/07 Building works",
+                                 "2026-11-20 Very big news"])
+def test_words_starting_like_release_words_keep_their_date(raw):
+    assert day(raw)
+
+
+@pytest.mark.parametrize("text", ["Published date: 7 Dec 2026", "Last updated date: 7 Dec 2026",
+                                  "Published time: 7 Dec 2026", "Last updated: yesterday, 7 Dec 2026",
+                                  "Updated: Today, 7 Dec 2026"])
+def test_date_time_today_yesterday_before_a_labelled_date(text):
+    assert core.page_date_signals("", {}, NOW, text=text)
