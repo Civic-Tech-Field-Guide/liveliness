@@ -342,3 +342,18 @@ def test_more_weekdays_and_connectors_before_a_labelled_date(text, want):
                                   "Updated: “we refreshed the map for 30 Nov 2026”"])
 def test_prose_in_brackets_or_quotes_after_a_label(text):
     assert core.page_date_signals("", {}, NOW, text=text) == []
+
+
+@pytest.mark.parametrize("raw, want", [
+    ("05/12/2026 - 18h00 2026-12-05", "2026-12-05"),
+    ("12/05/2026 - 10:00 2026-11-30", "2026-11-30"),
+])
+def test_a_time_after_a_dash_is_not_a_range(raw, want):
+    assert day(raw) == want
+
+
+@pytest.mark.parametrize("text", ["Updated by the team in Geneva, which met 3 March 2019",
+                                  "Published 2 reports in 2025; next 3 March 2026",
+                                  "Last updated: December 2026 by staff, 3 March 2026"])
+def test_a_date_later_in_the_sentence_is_not_the_page_date(text):
+    assert core.page_date_signals("", {}, NOW, text=text) == []

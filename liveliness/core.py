@@ -1994,11 +1994,21 @@ _PAIRED = r"(?:/[\u0600-\u06FF]{2,12}(?:\s+[\u0600-\u06FF]{2,12})?)?"
 
 
 _AMBIGUOUS_HEAD = re.compile(r"\d{1,2}[/-]\d{1,2}[/-]\d{4}")
-_RANGE_AFTER = re.compile(r"\s*(?:[-–—]|to\b|until\b|bis\b|au\b|al\b|tot\b)", re.I)
+# A range only when another date follows the dash: "05/12/2026 - 18h00" is a time.
+_RANGE_AFTER = re.compile(r"\s*(?:[-–—]|to\b|until\b|bis\b|au\b|al\b|tot\b)\s*"
+                          r"(?=\d{1,2}[/.-]\d|\d{1,2}\.?\s*[^\W\d_]{3}|[^\W\d_]{3,}\.?\s+\d|\d{4})",
+                          re.I | re.U)
 
 
 def _parse_date_loose(raw, now, whole_value=False):
+    got = _date_with_pos(raw, now, whole_value)
+    return got[0] if got else None
+
+
+def _date_with_pos(raw, now, whole_value=False):
     """
+    (date, where it starts in the cleaned text, the cleaned text), or None.
+
     A date from any of the shapes a page states one in, or None.
 
     The first date written counts, whatever its shape: in a range or a line
@@ -2048,7 +2058,7 @@ def _parse_date_loose(raw, now, whole_value=False):
         found.pop(0)
     if not found:
         return None
-    ymd = found[0][1]
+    pos, ymd = found[0]
     if not ymd:
         return None
     try:
@@ -2057,7 +2067,7 @@ def _parse_date_loose(raw, now, whole_value=False):
         return None
     if dt > now + timedelta(days=1) or dt.year < 2000:
         return None
-    return dt
+    return dt, pos, s
 
 
 _YEAR_FIRST = (r"(?<![A-Za-z\d.,/-])(\d{4})"
@@ -2203,12 +2213,27 @@ _LEAD_WORDS = {"on", "am", "den", "le", "el", "em", "il", "op", "pada", "at", "d
                "as", "of", "in", "per", "ca", "approx", "since", "seit", "desde", "depuis"}
 
 
-def _points_at_date(text):
-    first = re.match(r"[^\W\d_]+", re.sub(r"^[^\w]+", "", text), re.U)
-    if not first:
-        return True
-    w = first.group(0).lower()
-    return w in _MONTHS or w in _WEEKDAYS or w in _LEAD_WORDS
+_BYLINE = re.compile(r"^(?:by|in|von|par|por|door|di|da)\s+(?:[^\s,\d]+\s+){0,3}?[^\s,\d]+"
+                     r"(?:\s*,|\s+(?:on|am|le|el|em|il|op|den)|\s*$)\s*", re.I | re.U)
+
+
+def _date_opens(text, now):
+    """
+    True when nothing but a weekday, a connector or a short byline stands
+    between the label and its date: "Posted by Jane Smith on 30 Nov 2026"
+    counts, "Updated by the team in Geneva, which met 3 March 2019" and
+    "Published 2 reports in 2025; next 3 March 2026" do not.
+    """
+    got = _date_with_pos(text, now)
+    if not got:
+        return False
+    _, pos, cleaned = got
+    prefix = _BYLINE.sub("", re.sub(r"^[^\w]+", "", cleaned[:pos]))
+    if re.search(r"\d", prefix):
+        return False
+    return all(w.lower() in _MONTHS or w.lower() in _WEEKDAYS or w.lower() in _LEAD_WORDS
+               or w.lower() in _DATE_FILLERS
+               for w in re.findall(r"[^\W\d_]+", prefix, re.U))
 
 
 _DATE_FILLERS = {"st", "nd", "rd", "th", "of", "de", "del", "du", "den", "der", "a", "г"}
@@ -2294,7 +2319,7 @@ def page_date_signals(html, headers, now, text=None):
         # (a month, a weekday, "on", a byline): "We updated the map for
         # elections held 30 November 2026" and the label stem inside
         # "Publications" say nothing about the page itself.
-        if dt and not generic and not _points_at_date(m.group(2)):
+        if dt and not generic and not _date_opens(m.group(2), now):
             continue
         if dt:
             out.append((dt, 'the page\'s "%s" line' % _clean(m.group(1)).lower()))
