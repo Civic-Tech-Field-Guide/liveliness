@@ -1616,13 +1616,14 @@ RECENT_LAUNCH_SCORE = 60    # lands in the "Likely Active" band
 # reduced bonus: enough to keep the listing off the dead-site penalty, not enough
 # to carry stale work upward. With the full bonus, a blog post from eighteen
 # months ago plus a live site would score 55 + 15, exactly on the Active line.
-# What a footer copyright naming this year or last is worth: 10 points on top of
+# What a footer copyright naming this year or last is worth: 10 points for this year and 5 for last, on top of
 # whatever else was found, and never less than 45. The floor covers a site
 # being kept up with nothing dated on it. Templates print the year on sites
 # nobody touches, so the points can lift a score that rests on older work, or on
 # a recent launch alone, from Likely Active into Active.
 COPYRIGHT_FRESH_FLOOR     = 45   # the foot of the "Likely Active" band
-COPYRIGHT_FRESH_BONUS     = 10
+COPYRIGHT_FRESH_BONUS     = 10   # this year's
+COPYRIGHT_LAST_YEAR_BONUS = 5    # last year's: older, so worth half
 # How much of a rendered page's footer text is kept. Matches readable_page()'s
 # footer_cap.
 RENDERED_FOOTER_CAP       = 800
@@ -4658,12 +4659,13 @@ def score_project(project, budget_s=None):
     # scores above one without.
     if fresh_copyright:
         before = score
-        score  = min(max(score + COPYRIGHT_FRESH_BONUS, COPYRIGHT_FRESH_FLOOR), 100)
+        bonus  = COPYRIGHT_FRESH_BONUS if page_copyright_year >= now.year else COPYRIGHT_LAST_YEAR_BONUS
+        score  = min(max(score + bonus, COPYRIGHT_FRESH_FLOOR), 100)
         if score > before:
             why.append(_adjustment(
                 "The site's footer copyright reads %d, so someone is keeping the site up"
                 % page_copyright_year,
-                max(COPYRIGHT_FRESH_BONUS, COPYRIGHT_FRESH_FLOOR - before), score - before))
+                max(bonus, COPYRIGHT_FRESH_FLOOR - before), score - before))
         else:
             why.append("The site's footer copyright reads %d, which the signals above "
                        "already account for" % page_copyright_year)
