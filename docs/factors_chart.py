@@ -79,7 +79,8 @@ fig.text(0.04, 0.04,
          f"issues ignored −{core.ISSUE_RESOLUTION_PENALTY},\n"
          f"archived repo capped at 15, archive snapshot or page saying it closed "
          f"capped at {core.CLOSED_CAP}.\n"
-         f"Minimum scores: recent launch {core.RECENT_LAUNCH_SCORE}, "
+         f"Minimum scores: launch in the last {core.FRESH_LAUNCH_DAYS} days {core.FRESH_LAUNCH_SCORE}, "
+         f"recent launch {core.RECENT_LAUNCH_SCORE}, "
          f"current footer copyright {core.COPYRIGHT_FRESH_FLOOR}.",
          fontsize=8.5, color=soft, linespacing=1.5)
 fig.savefig(Path(__file__).with_name("factors.png"), facecolor=page)
