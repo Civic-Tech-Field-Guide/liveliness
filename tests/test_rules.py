@@ -3419,3 +3419,14 @@ def test_a_fresh_launch_behind_a_stale_link_keeps_the_lower_floor(monkeypatch):
     r = core.score_project(Project(name="x", website="https://x.org/", launch_flag="x",
                                    added=datetime.now(timezone.utc).date().isoformat()))
     assert r["score"] == core.RECENT_LAUNCH_SCORE
+
+
+def test_a_fresh_launch_sets_status_over_a_sitemap_date(monkeypatch):
+    from datetime import datetime, timedelta, timezone
+    from liveliness import core
+    _launch(monkeypatch, core, 0)
+    when = datetime.now(timezone.utc) - timedelta(days=200)
+    monkeypatch.setattr(core, "sitemap_date", lambda u, now, **k: core.SitemapFind(when, "https://x.org/sitemap.xml"))
+    r = core.score_project(Project(name="x", website="https://x.org/", launch_flag="x",
+                                   added=datetime.now(timezone.utc).date().isoformat()))
+    assert r["score"] == 100 and r["status"] == "Active"

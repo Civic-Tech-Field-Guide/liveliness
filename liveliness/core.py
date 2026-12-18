@@ -4656,6 +4656,7 @@ def score_project(project, budget_s=None):
                    % ("its address is an archive snapshot" if is_archived
                       else "its website no longer answers"))
         recent_launch = False
+    fresh_launch = False
     if recent_launch:
         before = score
         # Only a site that answered can carry a launch to the top. A stale link
@@ -4665,6 +4666,7 @@ def score_project(project, budget_s=None):
                   and website_alive is True)
         floor  = FRESH_LAUNCH_SCORE if fresh else RECENT_LAUNCH_SCORE
         score  = max(score, floor)
+        fresh_launch = fresh and score > before
         if score > before:
             why.append(_adjustment(
                 "Launched in the last 90 days" if fresh else
@@ -4735,8 +4737,9 @@ def score_project(project, budget_s=None):
     status          = None      if unknown else score_to_status(score)
     # The sitemap and the archive are the weakest dates there are. A score that
     # rests on them alone can read Active, but it is not the confidence the
-    # Status field asks for, so Status is left alone.
-    if status == "Active" and winner is not None and not winner.own:
+    # Status field asks for, so Status is left alone. A launch in the last 90
+    # days set the score itself, so the weak date beneath it doesn't matter.
+    if status == "Active" and winner is not None and not winner.own and not fresh_launch:
         status = None
     # A listing whose address now redirects to its shutdown notice gets no
     # Status from the rules, queued or not: a fresh commit says the code moved,
