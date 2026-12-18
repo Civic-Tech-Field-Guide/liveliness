@@ -3346,3 +3346,21 @@ def test_a_vendor_page_footer_in_a_shell_earns_no_copyright(monkeypatch):
                        footer="Please complete the security check to access. © %d Vendor Inc." % year)
     r = core.score_project(Project(name="x", website="https://x.org/"))
     assert "footer copyright" not in (r["breakdown"] or "")
+
+
+def test_last_years_copyright_adds_half_of_this_years(monkeypatch):
+    from datetime import datetime, timedelta, timezone
+    from liveliness import core
+    _undated_live_site(monkeypatch, core)
+    now = datetime.now(timezone.utc)
+    dated = '<meta property="article:modified_time" content="%s">' % (now - timedelta(days=200)).strftime("%Y-%m-%d")
+    body = "<p>We help cities listen to residents.</p>" * 20
+    plain = "<html><head>%s</head><body>%s</body></html>" % (dated, body)
+    marked = "<html><head>%s</head><body>%s<footer>&copy; %d Example</footer></body></html>" % (dated, body, now.year - 1)
+    monkeypatch.setattr(core, "get_page_cached", lambda u: (plain, {}))
+    without = core.score_project(Project(name="x", website="https://x.org/"))["score"]
+    monkeypatch.setattr(core, "get_page_cached", lambda u: (marked, {}))
+    r = core.score_project(Project(name="x", website="https://x.org/"))
+    assert core.COPYRIGHT_LAST_YEAR_BONUS == 5
+    assert r["score"] == without + core.COPYRIGHT_LAST_YEAR_BONUS
+    assert "reads %d" % (now.year - 1) in r["breakdown"] and "(+5)" in r["breakdown"]
