@@ -3055,3 +3055,27 @@ def test_the_rendered_year_wins_over_an_older_one_in_the_shell():
     year = datetime.now(timezone.utc).year
     shell = "<html><body><div id='app'></div><footer>© 2019 Acme</footer></body></html>"
     assert core.footer_copyright_year(shell, text="Report potholes. " * 30 + "© %d Acme" % year) == year
+
+
+def test_a_site_named_like_a_map_provider_keeps_its_html_copyright():
+    from datetime import datetime, timezone
+    from liveliness import core
+    year = datetime.now(timezone.utc).year
+    for foot in ("© %d Here Now Collective" % year, "© %d Microsoft" % year):
+        assert core.footer_copyright_year("<html><body><footer>%s</footer></body></html>" % foot) == year, foot
+
+
+def test_a_map_mark_with_the_owner_before_the_year_is_skipped():
+    from datetime import datetime, timezone
+    from liveliness import core
+    year = datetime.now(timezone.utc).year
+    for mark in ("© Google %d" % year, "© OpenStreetMap %d" % year):
+        assert core.footer_copyright_year("", text="Report potholes. " * 30 + mark) is None, mark
+
+
+def test_a_credit_at_the_top_of_a_short_rendered_page_is_not_a_footer():
+    from datetime import datetime, timezone
+    from liveliness import core
+    year = datetime.now(timezone.utc).year
+    text = "Photo © %d Reuters. " % year + "Report potholes on the map. " * 14
+    assert core.footer_copyright_year("", text=text) is None

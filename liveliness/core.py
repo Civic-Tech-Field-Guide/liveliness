@@ -3619,33 +3619,44 @@ def footer_copyright_year(html, text=None):
     years = [_copyright_year_in(html_footer)]
     if text and len(text) < RENDER_TEXT_CAP:
         # A shell's static footer can carry an old year the script replaces.
-        years.append(_copyright_year_in(text[-COPYRIGHT_TAIL_CHARS:]))
+        # On a short page the last 800 characters are the whole page, so the
+        # tail shrinks to the last third, never under 200.
+        tail = min(COPYRIGHT_TAIL_CHARS, max(200, len(text) // 3))
+        years.append(_copyright_year_in(text[-tail:], rendered=True))
     years = [y for y in years if y is not None]
     return max(years) if years else None
 
 
 # Map widgets paint their providers' marks with the current year at the foot of
 # the page ("Map data ©2026 Google"), on a site nobody maintains as readily as
-# on one somebody does. A mark whose owner is one of these is the map's, not
-# the site's. Only the owner's first word is checked, so a site's own line that
-# mentions one later ("Built on Google Sites") still counts.
+# on one somebody does. On a rendered page, a mark whose owner is one of these
+# is the map's, not the site's. Only the owner's first word is checked, so a
+# site's own line that mentions one later ("Built on Google Sites") still
+# counts. A static <footer> is the site's own markup and is not checked.
 MAP_ATTRIBUTION_RE = re.compile(
     r"^\W*(?:google|mapbox|openstreetmap|osm|here|esri|carto|maxar|tomtom|leaflet|"
     r"maptiler|stadia|thunderforest|bing|microsoft|apple|inegi)\b", re.I)
 
 
-def _copyright_year_in(footer):
-    """The newest year next to a copyright mark that is not a map's attribution."""
+def _copyright_year_in(footer, rendered=False):
+    """
+    The newest year next to a copyright mark in `footer`. On `rendered` text,
+    marks that belong to a map widget are skipped.
+    """
     if not footer:
         return None
     years = []
     for m in re.finditer(r"(?:©|\(c\)|copyright)[^0-9]{0,20}((?:19|20)\d{2})"
                          r"(?:\s*[-–—]\s*((?:19|20)\d{2}))?", footer, re.I):
         # The owner follows the year; "Map data" comes just before the mark.
-        owner = re.split(r"©|\(c\)|\|", footer[m.end():m.end() + 30], flags=re.I)[0]
-        lead = footer[max(0, m.start() - 12):m.start()]
-        if MAP_ATTRIBUTION_RE.search(owner) or re.search(r"map data|imagery", lead, re.I):
-            continue
+        if rendered:
+            owner = re.split(r"©|\(c\)|\|", footer[m.end():m.end() + 30], flags=re.I)[0]
+            between = footer[m.start():m.start(1)]
+            between = re.sub(r"^(?:©|\(c\)|copyright)", "", between, flags=re.I)
+            lead = footer[max(0, m.start() - 12):m.start()]
+            if (MAP_ATTRIBUTION_RE.search(owner) or MAP_ATTRIBUTION_RE.search(between)
+                    or re.search(r"map data|imagery", lead, re.I)):
+                continue
         years.extend(int(g) for g in m.groups() if g)
     return max(years) if years else None
 
