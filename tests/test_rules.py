@@ -3129,7 +3129,7 @@ def test_a_future_range_end_does_not_hide_this_year():
     from datetime import datetime, timezone
     from liveliness import core
     year = datetime.now(timezone.utc).year
-    foot = "<html><body><footer>© %d–%d Acme</footer></body></html>" % (year - 2, year + 1)
+    foot = "<html><body><footer>© %d–%d Acme</footer></body></html>" % (year - 2, year + 3)
     assert core.footer_copyright_year(foot) == year - 2
     shell = "<html><body><footer>© 2030</footer></body></html>"
     assert core.footer_copyright_year(shell, text="Report potholes. " * 30 + "© %d Acme" % year) == year
@@ -3219,3 +3219,12 @@ def test_a_long_run_of_map_links_is_still_a_map_credit():
     year = datetime.now(timezone.utc).year
     mark = "©%d Google Keyboard shortcuts Terms of use Report a map error Privacy" % year
     assert core.footer_copyright_year("", text="Report potholes. " * 30 + mark) is None
+
+
+def test_a_range_ending_next_year_reads_as_this_year():
+    from datetime import datetime, timezone
+    from liveliness import core
+    year = datetime.now(timezone.utc).year
+    foot = "<html><body><footer>© 2018–%d Acme</footer></body></html>" % (year + 1)
+    assert core.footer_copyright_year(foot) == year
+    assert core.footer_copyright_year("<html><body><footer>© %d</footer></body></html>" % (year + 4)) is None

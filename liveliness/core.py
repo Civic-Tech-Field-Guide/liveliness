@@ -3676,10 +3676,12 @@ def _copyright_year_in(footer, rendered=False):
             if (MAP_ATTRIBUTION_RE.search(owner) or MAP_ATTRIBUTION_RE.search(between)
                     or MAP_CREDIT_LEAD_RE.search(lead)):
                 continue
-        # A year still to come is a range end or a placeholder, and would hide
-        # this year's mark if it were kept.
-        years.extend(int(g) for g in m.groups()
-                     if g and int(g) <= datetime.now(timezone.utc).year)
+        # Next year is a site rolling over early or a time zone ahead of UTC,
+        # and reads as this year. Anything later is a placeholder, and would
+        # hide this year's mark if it were kept.
+        this_year = datetime.now(timezone.utc).year
+        years.extend(min(int(g), this_year) for g in m.groups()
+                     if g and int(g) <= this_year + 1)
     return max(years) if years else None
 
 
