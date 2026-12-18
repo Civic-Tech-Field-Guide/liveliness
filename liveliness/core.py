@@ -1613,13 +1613,17 @@ RECENT_LAUNCH_SCORE = 60    # lands in the "Likely Active" band
 # reduced bonus: enough to keep the listing off the dead-site penalty, not enough
 # to carry stale work upward. With the full bonus, a blog post from eighteen
 # months ago plus a live site would score 55 + 15, exactly on the Active line.
-# What a footer copyright naming this year or last is worth. A floor rather than
-# a bonus: added to a score it would stack on top of stale evidence and lift a
-# project whose last real output was years ago into Active, which is the
-# opposite of what the copyright is being read for. As a floor it decides only
-# the case it is evidence about — a site being kept up with nothing dated on it
-# — and never overrules a dated signal that scored higher on its own.
+# What a footer copyright naming this year or last is worth: 5 points on top of
+# whatever else was found, and never less than 45. The floor covers a site
+# being kept up with nothing dated on it. The 5 points are small on purpose:
+# templates print the year on sites nobody touches, so it nudges a score and
+# cannot carry stale work far.
 COPYRIGHT_FRESH_FLOOR     = 45   # the foot of the "Likely Active" band
+COPYRIGHT_FRESH_BONUS     = 5
+# How much of the end of a browser-rendered page counts as its footer. The
+# rendered text has no markup to find a <footer> in, but a footer paints last.
+# Matches readable_page()'s footer_cap.
+COPYRIGHT_TAIL_CHARS      = 800
 # Below this, a Last-Modified header is the server's clock rather than the age
 # of anything on the page.
 LAST_MODIFIED_MIN_AGE_DAYS = 2
@@ -3598,15 +3602,22 @@ def wayback_recency_score(dt, now):
     return COPYRIGHT_FRESH_FLOOR
 
 
-def footer_copyright_year(html):
+def footer_copyright_year(html, text=None):
     """
     The newest year in a copyright line in the footer, or None.
 
     Only the footer, and only next to a copyright mark. A bare year in body text
     is as likely to be a citation as a sign of life, and this is weak enough
     evidence already.
+
+    `text` is the page as a browser rendered it, for a shell whose footer only
+    exists once its JavaScript runs. Its last COPYRIGHT_TAIL_CHARS stand in for
+    the footer, unless the text reached RENDER_TEXT_CAP, where the end read is
+    the middle of the page.
     """
-    footer = (readable_page(html) or {}).get("footer")
+    footer = (readable_page(html) or {}).get("footer") if html else None
+    if not footer and text and len(text) < RENDER_TEXT_CAP:
+        footer = text[-COPYRIGHT_TAIL_CHARS:]
     if not footer:
         return None
     years = []
@@ -4299,7 +4310,7 @@ def score_project(project, budget_s=None):
             if page_unreadable:
                 _log(f"    page     → still unread after rendering")
             elif not notice:
-                page_copyright_year = footer_copyright_year(page_html)
+                page_copyright_year = footer_copyright_year(page_html, text=rendered)
                 if page_copyright_year:
                     _log(f"    page     → footer copyright {page_copyright_year}")
 
@@ -4506,26 +4517,9 @@ def score_project(project, budget_s=None):
             f"{'' if accessible_count == 1 else 's'} reachable",
             social_bonus, score - before))
 
-    # A footer copyright naming this year or last. Weak on its own — plenty of
-    # templates render the year server-side or in JS on a site nobody has touched
-    # in years — so it is worth a little and never a date. It does count as
-    # evidence, though, which is enough to keep the listing out of Unknown: a
-    # page that is being rebuilt each year is not a page nothing is known about.
     if page_unreadable:
         why.append("The website answers, but its text is built in the browser, so "
                    "nothing on the page could be read without running it")
-
-    if fresh_copyright:
-        before = score
-        score  = max(score, COPYRIGHT_FRESH_FLOOR)
-        if score > before:
-            why.append(_adjustment(
-                "The site's footer copyright reads %d, so it is being kept up even "
-                "though nothing on it is dated" % page_copyright_year,
-                COPYRIGHT_FRESH_FLOOR - before, score - before))
-        else:
-            why.append("The site's footer copyright reads %d, which the signals above "
-                       "already account for" % page_copyright_year)
 
     # A recent launch is evidence in its own right, and the only positive
     # evidence available for a listing with nothing dated anywhere. Applied as a
@@ -4557,6 +4551,25 @@ def score_project(project, budget_s=None):
             why.append("Added to the directory in the last nine months and marked as a "
                        "launch, but the signals found already score higher than that on "
                        "their own")
+
+    # A footer copyright naming this year or last. Weak on its own — plenty of
+    # templates render the year server-side or in JS on a site nobody has touched
+    # in years — so it is worth a little and never a date. It does count as
+    # evidence, though, which is enough to keep the listing out of Unknown: a
+    # page that is being rebuilt each year is not a page nothing is known about.
+    # Applied after the launch floor so a recent launch with a kept-up footer
+    # scores above one without.
+    if fresh_copyright:
+        before = score
+        score  = min(max(score + COPYRIGHT_FRESH_BONUS, COPYRIGHT_FRESH_FLOOR), 100)
+        if score > before:
+            why.append(_adjustment(
+                "The site's footer copyright reads %d, so someone is keeping the site up"
+                % page_copyright_year,
+                max(COPYRIGHT_FRESH_BONUS, COPYRIGHT_FRESH_FLOOR - before), score - before))
+        else:
+            why.append("The site's footer copyright reads %d, which the signals above "
+                       "already account for" % page_copyright_year)
 
     if notice:
         why.append("The listed address now redirects to %s, which reads as a shutdown "

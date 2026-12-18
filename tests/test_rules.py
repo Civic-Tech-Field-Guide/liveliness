@@ -2948,3 +2948,74 @@ def test_a_sitemap_date_over_a_year_old_stays_under_a_recent_publish():
         dt = now - timedelta(days=days)
         assert core.sitemap_recency_score(dt, now) == core.page_recency_score(dt, now)
     assert core.sitemap_recency_score(None, now) == 0
+
+
+# ── Footer copyright ──────────────────────────────────────────────────────────
+
+def _shell_rendered_as(monkeypatch, core, text):
+    # A shell to a plain fetch, painted by the browser.
+    monkeypatch.setattr(core, "get_page_cached",
+                        lambda u: ("<html><body><div id='app'></div></body></html>", {}))
+    monkeypatch.setattr(core, "render_page_text", lambda u: text)
+    monkeypatch.setattr(core, "sitemap_date", lambda u, now, **k: None)
+    monkeypatch.setattr(core, "wayback_change_date", lambda u, now=None, **k: None)
+
+
+def test_a_copyright_painted_by_the_browser_counts(monkeypatch):
+    from datetime import datetime, timezone
+    from liveliness import core
+    _undated_live_site(monkeypatch, core)
+    year = datetime.now(timezone.utc).year
+    _shell_rendered_as(monkeypatch, core,
+                       "Report potholes on the map. " * 20 + "© %d NodX BC. Todos los derechos reservados." % year)
+    r = core.score_project(Project(name="x", website="https://x.org/"))
+    assert r["score"] == 45
+    assert "footer copyright reads %d" % year in r["breakdown"]
+
+
+def test_a_copyright_in_the_middle_of_rendered_text_is_not_a_footer(monkeypatch):
+    from datetime import datetime, timezone
+    from liveliness import core
+    _undated_live_site(monkeypatch, core)
+    year = datetime.now(timezone.utc).year
+    _shell_rendered_as(monkeypatch, core,
+                       "© %d Photo agency. " % year + "Report potholes on the map. " * 60)
+    assert core.score_project(Project(name="x", website="https://x.org/"))["score"] is None
+
+
+def test_rendered_text_cut_at_the_cap_has_no_footer_to_read(monkeypatch):
+    from datetime import datetime, timezone
+    from liveliness import core
+    year = datetime.now(timezone.utc).year
+    tail = "© %d NodX" % year
+    text = ("Report potholes on the map. " * 1000)[:core.RENDER_TEXT_CAP - len(tail)] + tail
+    assert len(text) == core.RENDER_TEXT_CAP
+    assert core.footer_copyright_year("", text=text) is None
+
+
+def test_a_fresh_copyright_adds_to_a_dated_score(monkeypatch):
+    from datetime import datetime, timedelta, timezone
+    from liveliness import core
+    _undated_live_site(monkeypatch, core)
+    now = datetime.now(timezone.utc)
+    dated = '<meta property="article:modified_time" content="%s">' % (now - timedelta(days=200)).strftime("%Y-%m-%d")
+    body = "<p>We help cities listen to residents.</p>" * 20
+    plain = "<html><head>%s</head><body>%s</body></html>" % (dated, body)
+    marked = "<html><head>%s</head><body>%s<footer>&copy; %d Example</footer></body></html>" % (dated, body, now.year)
+    monkeypatch.setattr(core, "get_page_cached", lambda u: (plain, {}))
+    without = core.score_project(Project(name="x", website="https://x.org/"))["score"]
+    monkeypatch.setattr(core, "get_page_cached", lambda u: (marked, {}))
+    r = core.score_project(Project(name="x", website="https://x.org/"))
+    assert r["score"] == without + core.COPYRIGHT_FRESH_BONUS
+
+
+def test_a_fresh_copyright_adds_to_the_launch_floor(monkeypatch):
+    from datetime import datetime, timedelta, timezone
+    from liveliness import core
+    _undated_live_site(monkeypatch, core)
+    now = datetime.now(timezone.utc)
+    _shell_rendered_as(monkeypatch, core,
+                       "Report potholes on the map. " * 20 + "© %d NodX BC." % now.year)
+    r = core.score_project(Project(name="x", website="https://x.org/", launch_flag="x",
+                                   added=(now - timedelta(days=2)).date().isoformat()))
+    assert r["score"] == core.RECENT_LAUNCH_SCORE + core.COPYRIGHT_FRESH_BONUS
