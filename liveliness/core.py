@@ -103,6 +103,9 @@ _PAGE_CACHE = {}
 # Where each cached page's request ended up, after redirects, for a page that
 # answered 200. The last resorts read it to know where a homepage moved.
 _PAGE_FINAL = {}
+# The text of each rendered page's <footer> (or role=contentinfo) elements, for
+# a page whose footer only exists once its JavaScript runs.
+_RENDERED_FOOTER = {}
 
 
 def get_page_cached(url):
@@ -1613,13 +1616,16 @@ RECENT_LAUNCH_SCORE = 60    # lands in the "Likely Active" band
 # reduced bonus: enough to keep the listing off the dead-site penalty, not enough
 # to carry stale work upward. With the full bonus, a blog post from eighteen
 # months ago plus a live site would score 55 + 15, exactly on the Active line.
-# What a footer copyright naming this year or last is worth. A floor rather than
-# a bonus: added to a score it would stack on top of stale evidence and lift a
-# project whose last real output was years ago into Active, which is the
-# opposite of what the copyright is being read for. As a floor it decides only
-# the case it is evidence about — a site being kept up with nothing dated on it
-# — and never overrules a dated signal that scored higher on its own.
+# What a footer copyright naming this year or last is worth: 10 points on top of
+# whatever else was found, and never less than 45. The floor covers a site
+# being kept up with nothing dated on it. Templates print the year on sites
+# nobody touches, so the points can lift a score that rests on older work, or on
+# a recent launch alone, from Likely Active into Active.
 COPYRIGHT_FRESH_FLOOR     = 45   # the foot of the "Likely Active" band
+COPYRIGHT_FRESH_BONUS     = 10
+# How much of a rendered page's footer text is kept. Matches readable_page()'s
+# footer_cap.
+RENDERED_FOOTER_CAP       = 800
 # Below this, a Last-Modified header is the server's clock rather than the age
 # of anything on the page.
 LAST_MODIFIED_MIN_AGE_DAYS = 2
@@ -3598,21 +3604,97 @@ def wayback_recency_score(dt, now):
     return COPYRIGHT_FRESH_FLOOR
 
 
-def footer_copyright_year(html):
+def footer_copyright_year(html, rendered_footer=None):
     """
     The newest year in a copyright line in the footer, or None.
 
     Only the footer, and only next to a copyright mark. A bare year in body text
     is as likely to be a citation as a sign of life, and this is weak enough
     evidence already.
+
+    `rendered_footer` is the text of the footer a browser painted, for a shell
+    whose footer only exists once its JavaScript runs. A shell's static footer
+    can carry an old year the script replaces, so the newer of the two wins.
     """
-    footer = (readable_page(html) or {}).get("footer")
+    html_footer = (readable_page(html) or {}).get("footer") if html else None
+    years = [_copyright_year_in(html_footer),
+             _copyright_year_in(rendered_footer, rendered=True)]
+    years = [y for y in years if y is not None]
+    return max(years) if years else None
+
+
+# Map widgets paint their providers' marks with the current year at the foot of
+# the page ("Map data ©2026 Google"), on a site nobody maintains as readily as
+# on one somebody does. On a rendered page, a mark whose whole owner is one of
+# these is the map's, not the site's. The owner has to be the provider's name
+# and nothing more, so "Here Now Collective" and "Built on Google Sites" still
+# count. A static <footer> is the site's own markup and is not checked.
+_MAP_PROVIDER = (r"(?:google|mapbox|openstreetmap|osm|here|esri|carto|maxar|tomtom|leaflet|"
+                 r"maptiler|stadia|thunderforest|bing|microsoft|apple|inegi)"
+                 r"(?:\s+(?:contributors|inc|llc|technologies|corporation))?")
+# The provider names that are only ever a map's. The rest (Google, HERE, Apple,
+# Microsoft, Bing, OSM) are as likely to be a site's own name, and are read as a
+# map's credit only next to map wording.
+_MAP_PROVIDER_ONLY = (r"(?:mapbox|openstreetmap|esri|carto|maxar|tomtom|leaflet|maptiler|"
+                      r"stadia|thunderforest|inegi)"
+                      r"(?:\s+(?:contributors|inc|llc|technologies|corporation))?")
+# The agencies an ArcGIS credit names after Esri ("Esri, HERE, Garmin, USGS").
+_MAP_AGENCY = (r"|garmin|usgs|noaa|nasa|fao|meti|epa|nps|nga|geotechnologies|"
+               r"intermap|increment p|geobase|kadaster|ign|ordnance survey")
+_MAP_LINK = (r"(?:terms(?: of use)?|legal|privacy|improve this map|report a map error|"
+             r"keyboard shortcuts|feedback|t[eé]rminos(?: y condiciones)?|termos|conditions|"
+             r"nutzungsbedingungen|informar un error(?: en el mapa)?|signaler une erreur)")
+_MAP_COCREDITS = r"(?:\s*[,/&]\s*(?:" + _MAP_PROVIDER + _MAP_AGENCY + r"))*"
+MAP_ATTRIBUTION_RE = re.compile(
+    # A map-only provider first, then any co-credits: other providers, or the
+    # agencies ArcGIS credits.
+    r"^\W*" + _MAP_PROVIDER_ONLY + _MAP_COCREDITS +
+    # Then nothing, or only the links a map widget prints after its credit.
+    r"(?:(?:\W+" + _MAP_LINK + r")*\W*$"
+    # Or, with more footer text after it, links a site's own name would not
+    # carry: two of them, or one of several words.
+    r"|(?:\W+" + _MAP_LINK + r"\b){2}|\W+(?:terms of use|keyboard shortcuts|"
+    r"t[eé]rminos y condiciones)\b)"
+    # Any provider, ambiguous ones included, next to wording only a map prints.
+    r"|^\W*" + _MAP_PROVIDER + _MAP_COCREDITS + r"(?:\W+" + _MAP_LINK + r")*?"
+    r"\W+(?:improve this map|report a map error|"
+    r"informar un error en el mapa|signaler une erreur)\b", re.I)
+# The words a map widget prints before its mark ("Map data ©2026 Google").
+MAP_CREDIT_LEAD_RE = re.compile(
+    r"(?:map data|datos (?:del|de) mapas?|dados (?:do|de) mapas?|"
+    r"donn[ée]es cartographiques|kartendaten)\W*$", re.I)
+
+
+def _copyright_year_in(footer, rendered=False):
+    """
+    The newest year next to a copyright mark in `footer`. On `rendered` text,
+    marks that belong to a map widget are skipped.
+    """
     if not footer:
         return None
     years = []
-    for m in re.finditer(r"(?:©|\(c\)|copyright)[^0-9]{0,20}((?:19|20)\d{2})"
+    # In rendered prose "(c)" is as often a list letter as a copyright mark.
+    mark = r"(?:©|copyright)" if rendered else r"(?:©|\(c\)|copyright)"
+    for m in re.finditer(mark + r"[^0-9]{0,20}((?:19|20)\d{2})"
                          r"(?:\s*[-–—]\s*((?:19|20)\d{2}))?", footer, re.I):
-        years.extend(int(g) for g in m.groups() if g)
+        # The owner follows the year; "Map data" comes just before the mark.
+        if rendered:
+            window = footer[m.end():m.end() + 60]
+            if m.end() + 60 < len(footer):
+                window = window.rsplit(" ", 1)[0]   # no half word at the cut
+            owner = re.split(r"©|\(c\)|\|", window, flags=re.I)[0]
+            between = footer[m.start():m.start(1)]
+            between = re.sub(r"^(?:©|\(c\)|copyright)", "", between, flags=re.I)
+            lead = re.split(r"©|\d{4}|\|", footer[max(0, m.start() - 25):m.start()])[-1]
+            if (MAP_ATTRIBUTION_RE.search(owner) or MAP_ATTRIBUTION_RE.search(between)
+                    or MAP_CREDIT_LEAD_RE.search(lead)):
+                continue
+        # Next year is a site rolling over early or a time zone ahead of UTC,
+        # and reads as this year. Anything later is a placeholder, and would
+        # hide this year's mark if it were kept.
+        this_year = datetime.now(timezone.utc).year
+        years.extend(min(int(g), this_year) for g in m.groups()
+                     if g and int(g) <= this_year + 1)
     return max(years) if years else None
 
 
@@ -3656,7 +3738,7 @@ _BOT_WALL_RE = re.compile(
     r"attention required|performing security verification|"
     r"you have been blocked|unusual traffic|ddos protection|"
     r"request unsuccessful|pardon our interruption|"
-    r"security service to protect", re.I)
+    r"security service to protect|complete the security check", re.I)
 
 
 def looks_like_bot_wall(text):
@@ -3751,6 +3833,24 @@ def render_page_text(url):
         # any low bar well before the content does.
         page.wait_for_timeout(RENDER_SETTLE_MS)
         text = page.evaluate("() => document.body ? document.body.innerText : ''") or ""
+        _RENDERED_FOOTER[url] = None
+        try:
+            # The page's own footer: every visible outermost footer that is not
+            # inside an article, a quotation, an aside or a dialog, in page
+            # order. All of them, since a cookie widget or a hidden mobile
+            # footer can come after the real one.
+            footer = page.evaluate(
+                "() => { const all = [...document.querySelectorAll('footer, [role=contentinfo]')]"
+                ".filter(e => !e.closest('article, blockquote, aside, dialog, [role=dialog], [aria-modal]')"
+                " && e.getClientRects().length > 0);"
+                " const outer = all.filter(e => !all.some(o => o !== e && o.contains(e)));"
+                " return outer.map(e => e.innerText).filter(t => t && t.trim()); }") or []
+            # The copyright line usually comes last, after the link columns, so
+            # each footer keeps its own tail.
+            parts = [re.sub(r"\s+", " ", f).strip()[-RENDERED_FOOTER_CAP:] for f in footer]
+            _RENDERED_FOOTER[url] = " | ".join(p for p in parts if p) or None
+        except Exception:
+            pass   # the page text already read stands without it
         return re.sub(r"\s+", " ", text).strip()[:RENDER_TEXT_CAP] or None
     except Exception as e:
         _log(f"    render   → failed ({type(e).__name__})")
@@ -4043,6 +4143,7 @@ def score_project(project, budget_s=None):
     now    = datetime.now(timezone.utc)
     _PAGE_CACHE.clear()
     _PAGE_FINAL.clear()
+    _RENDERED_FOOTER.clear()
 
     _log(f"\n  [{name}]")
     website_unreadable = bool(project.website) and not _parses(project.website)
@@ -4299,7 +4400,14 @@ def score_project(project, budget_s=None):
             if page_unreadable:
                 _log(f"    page     → still unread after rendering")
             elif not notice:
-                page_copyright_year = footer_copyright_year(page_html)
+                # Only a shell the browser filled in. Text read past a bot wall can be
+                # the wall's own page, and a wall prints its vendor's year.
+                page_copyright_year = footer_copyright_year(
+                    page_html,
+                    rendered_footer=_RENDERED_FOOTER.get(website_url)
+                    if rendered and blocked_text is None and not looks_like_bot_wall(rendered)
+                    and not looks_like_bot_wall(_RENDERED_FOOTER.get(website_url))
+                    else None)
                 if page_copyright_year:
                     _log(f"    page     → footer copyright {page_copyright_year}")
 
@@ -4314,7 +4422,7 @@ def score_project(project, budget_s=None):
     # Behind a wall only the archive is asked, since the wall that refused the
     # homepage refuses the sitemap too.
     fresh_copyright = (page_copyright_year is not None
-                       and page_copyright_year >= now.year - 1)
+                       and now.year - 1 <= page_copyright_year <= now.year)
     project_site = url_class == "homepage" or (url_class == "article" and discovered_url)
     # A stale social post scores 0 and is no reason to stop looking.
     # Asked when nothing the project left is recent: a three-year-old commit
@@ -4506,26 +4614,9 @@ def score_project(project, budget_s=None):
             f"{'' if accessible_count == 1 else 's'} reachable",
             social_bonus, score - before))
 
-    # A footer copyright naming this year or last. Weak on its own — plenty of
-    # templates render the year server-side or in JS on a site nobody has touched
-    # in years — so it is worth a little and never a date. It does count as
-    # evidence, though, which is enough to keep the listing out of Unknown: a
-    # page that is being rebuilt each year is not a page nothing is known about.
     if page_unreadable:
         why.append("The website answers, but its text is built in the browser, so "
                    "nothing on the page could be read without running it")
-
-    if fresh_copyright:
-        before = score
-        score  = max(score, COPYRIGHT_FRESH_FLOOR)
-        if score > before:
-            why.append(_adjustment(
-                "The site's footer copyright reads %d, so it is being kept up even "
-                "though nothing on it is dated" % page_copyright_year,
-                COPYRIGHT_FRESH_FLOOR - before, score - before))
-        else:
-            why.append("The site's footer copyright reads %d, which the signals above "
-                       "already account for" % page_copyright_year)
 
     # A recent launch is evidence in its own right, and the only positive
     # evidence available for a listing with nothing dated anywhere. Applied as a
@@ -4557,6 +4648,25 @@ def score_project(project, budget_s=None):
             why.append("Added to the directory in the last nine months and marked as a "
                        "launch, but the signals found already score higher than that on "
                        "their own")
+
+    # A footer copyright naming this year or last. Weak on its own — plenty of
+    # templates render the year server-side or in JS on a site nobody has touched
+    # in years — so it is worth a little and never a date. It does count as
+    # evidence, though, which is enough to keep the listing out of Unknown: a
+    # page that is being rebuilt each year is not a page nothing is known about.
+    # Applied after the launch floor so a recent launch with a kept-up footer
+    # scores above one without.
+    if fresh_copyright:
+        before = score
+        score  = min(max(score + COPYRIGHT_FRESH_BONUS, COPYRIGHT_FRESH_FLOOR), 100)
+        if score > before:
+            why.append(_adjustment(
+                "The site's footer copyright reads %d, so someone is keeping the site up"
+                % page_copyright_year,
+                max(COPYRIGHT_FRESH_BONUS, COPYRIGHT_FRESH_FLOOR - before), score - before))
+        else:
+            why.append("The site's footer copyright reads %d, which the signals above "
+                       "already account for" % page_copyright_year)
 
     if notice:
         why.append("The listed address now redirects to %s, which reads as a shutdown "

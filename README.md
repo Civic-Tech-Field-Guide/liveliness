@@ -109,7 +109,7 @@ On the homepage, these count as dates the page gives for itself: schema.org `dat
 
 A news page counts when it lists at least two different dates. The scorer follows only links on the same site, prefers blog and news pages over events pages, skips links to files, and only considers link text of three words or fewer. The link words cover the directory's main languages, for example noticias, actualités, berita, habari and お知らせ. An unlabeled date of today or yesterday is ignored, because many news templates print the current date in the header.
 
-A footer copyright counts when it names this year or last year.
+A footer copyright counts when it names this year or last year. On a page the browser had to render, the scorer reads the copyright from the `footer` elements the browser painted, and skips map credits such as "Map data ©2026 Google" or "© OpenStreetMap". A copyright in text the browser read past a bot check doesn't count, because the check page prints its own vendor's year.
 
 The scorer looks for a closure notice in the first 3,000 characters of the page text, with wording such as "this project has ended" or "no longer accepting submissions". A closure dated in the future is ignored. Registration, applications, nominations, submissions or voting closing don't count, because active projects close those on a schedule.
 
@@ -191,8 +191,8 @@ The scorer then adjusts the base score in this order, keeping it between 0 and 1
    - The address no longer exists: minus 50.
    - The site did not respond: minus 50.
 3. **Social reachability.** Any reachable social or other account adds 10 in total.
-4. **Footer copyright.** A copyright line naming this year or last raises the score to at least 45.
-5. **Recent launch.** A project added to your directory in the last nine months with its launch flag set is raised to at least 60. This doesn't apply when the site did not respond or the address is an archive snapshot.
+4. **Recent launch.** A project added to your directory in the last nine months with its launch flag set is raised to at least 60. This doesn't apply when the site did not respond or the address is an archive snapshot.
+5. **Footer copyright.** A copyright line naming this year or last adds 10, and raises the score to at least 45.
 6. **Closure.** A page saying the project has closed caps the score at 10. This step runs last.
 
 The floors at 45 and 60 only raise scores. They never lower a higher one.
@@ -212,7 +212,7 @@ When the scorer finds no dates, including in the sitemap and the Wayback Machine
 
 `status` is stricter than `activity_status` and is only set at the ends of the range:
 
-- **Active** at 70 and above, unless the signal that set the score came from the sitemap or the Wayback Machine. Those are too weak to set Status, so it stays empty, even when an older signal of the project's own sits beside them.
+- **Active** at 70 and above, unless the signal that set the score came from the sitemap or the Wayback Machine. Those are too weak to set Status, so it stays empty, even when an older signal of the project's own sits beside them. A recent launch with a current footer copyright reaches 70 and sets Active.
 - **Inactive** below 20, and only when the site can't be reached or the page says the project has closed. The scorer checks an unreachable site once more, after five seconds. A moved page never counts as unreachable. A low score on a site that still loads leaves `status` empty, because an old guide or dataset is still usable while it's online.
 - **N/A** for a finished piece of work, such as a report or a book. A project that also has an ongoing type, such as an organization that published a report, is scored normally.
 - Empty otherwise.
