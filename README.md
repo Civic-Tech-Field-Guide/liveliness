@@ -212,7 +212,7 @@ When the scorer finds no dates, including in the sitemap and the Wayback Machine
 
 `status` is stricter than `activity_status` and is only set at the ends of the range:
 
-- **Active** at 70 and above, unless the signal that set the score came from the sitemap or the Wayback Machine. Those are too weak to set Status, so it stays empty, even when an older signal of the project's own sits beside them.
+- **Active** at 70 and above, unless the signal that set the score came from the sitemap or the Wayback Machine. Those are too weak to set Status, so it stays empty, even when an older signal of the project's own sits beside them. A recent launch with a current footer copyright reaches 70 and sets Active.
 - **Inactive** below 20, and only when the site can't be reached or the page says the project has closed. The scorer checks an unreachable site once more, after five seconds. A moved page never counts as unreachable. A low score on a site that still loads leaves `status` empty, because an old guide or dataset is still usable while it's online.
 - **N/A** for a finished piece of work, such as a report or a book. A project that also has an ongoing type, such as an organization that published a report, is scored normally.
 - Empty otherwise.

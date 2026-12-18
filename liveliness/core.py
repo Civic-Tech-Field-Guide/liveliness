@@ -3829,13 +3829,15 @@ def render_page_text(url):
         text = page.evaluate("() => document.body ? document.body.innerText : ''") or ""
         _RENDERED_FOOTER[url] = None
         try:
-            # The page's own footer: the last one that is not inside an article,
-            # a quotation, an aside or a dialog, read from its outermost match.
+            # The page's own footer: every visible outermost footer that is not
+            # inside an article, a quotation, an aside or a dialog, in page
+            # order. All of them, since a cookie widget or a hidden mobile
+            # footer can come after the real one.
             footer = page.evaluate(
                 "() => { const all = [...document.querySelectorAll('footer, [role=contentinfo]')]"
                 ".filter(e => !e.closest('article, blockquote, aside, dialog, [role=dialog], [aria-modal]'));"
                 " const outer = all.filter(e => !all.some(o => o !== e && o.contains(e)));"
-                " return outer.length ? outer[outer.length - 1].innerText : ''; }") or ""
+                " return outer.map(e => e.innerText).filter(t => t && t.trim()).join(' '); }") or ""
             # The copyright line usually comes last, after the link columns.
             _RENDERED_FOOTER[url] = re.sub(r"\s+", " ", footer).strip()[-RENDERED_FOOTER_CAP:] or None
         except Exception:

@@ -3288,3 +3288,21 @@ def test_a_long_footer_keeps_its_last_line_and_a_dialog_footer_is_skipped():
     core._RENDERED_FOOTER.clear()
     core.render_page_text(url)
     assert core._RENDERED_FOOTER.get(url).endswith("© %d Acme" % year)
+
+
+def test_hidden_and_widget_footers_do_not_hide_the_site_footer():
+    import pytest
+    from liveliness import core
+    if core._get_browser() is None:
+        pytest.skip("no browser")
+    from datetime import datetime, timezone
+    year = datetime.now(timezone.utc).year
+    html = ("<html><body><div id=app></div><script>document.getElementById('app').innerHTML="
+            "'<p>Report potholes.</p><footer>© %d Acme</footer>"
+            "<footer style=display:none>Mobile footer</footer>"
+            "<div class=cc-window><footer><button>Accept</button></footer></div>'</script></body></html>"
+            % year)
+    url = "data:text/html;charset=utf-8," + html
+    core._RENDERED_FOOTER.clear()
+    core.render_page_text(url)
+    assert "© %d Acme" % year in core._RENDERED_FOOTER.get(url)
