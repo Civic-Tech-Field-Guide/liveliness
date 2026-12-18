@@ -109,7 +109,7 @@ On the homepage, these count as dates the page gives for itself: schema.org `dat
 
 A news page counts when it lists at least two different dates. The scorer follows only links on the same site, prefers blog and news pages over events pages, skips links to files, and only considers link text of three words or fewer. The link words cover the directory's main languages, for example noticias, actualités, berita, habari and お知らせ. An unlabeled date of today or yesterday is ignored, because many news templates print the current date in the header.
 
-A footer copyright counts when it names this year or last year. On a page the browser had to render, the scorer reads the copyright from the last 800 characters of the rendered text, or the last third of a shorter page (at least 200 characters), unless that text reached the 12,000-character cap. There it skips map credits such as "Map data ©2026 Google" or "© OpenStreetMap".
+A footer copyright counts when it names this year or last year. On a page the browser had to render, the scorer reads the copyright from the last 800 characters of the rendered text, or the last third of a shorter page, unless that text reached the 12,000-character cap. There it skips map credits such as "Map data ©2026 Google" or "© OpenStreetMap".
 
 The scorer looks for a closure notice in the first 3,000 characters of the page text, with wording such as "this project has ended" or "no longer accepting submissions". A closure dated in the future is ignored. Registration, applications, nominations, submissions or voting closing don't count, because active projects close those on a schedule.
 

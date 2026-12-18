@@ -3079,3 +3079,23 @@ def test_a_credit_at_the_top_of_a_short_rendered_page_is_not_a_footer():
     year = datetime.now(timezone.utc).year
     text = "Photo © %d Reuters. " % year + "Report potholes on the map. " * 14
     assert core.footer_copyright_year("", text=text) is None
+
+
+def test_a_rendered_site_named_like_a_map_provider_keeps_its_copyright():
+    from datetime import datetime, timezone
+    from liveliness import core
+    year = datetime.now(timezone.utc).year
+    for foot in ("© %d Here Now Collective" % year, "© %d Apple Valley Civic Lab" % year):
+        assert core.footer_copyright_year("", text="Report potholes. " * 30 + foot) == year, foot
+    assert core.footer_copyright_year(
+        "", text="Report potholes. " * 30 + "© %d OpenStreetMap contributors" % year) is None
+
+
+def test_a_credit_at_the_top_of_a_very_short_rendered_page_is_not_a_footer():
+    from datetime import datetime, timezone
+    from liveliness import core
+    year = datetime.now(timezone.utc).year
+    text = ("Report potholes on the map. " * 3 + "Photo © %d Reuters. " % year
+            + "Report potholes on the map. " * 6)
+    assert len(text) < 400 and text.index("©") > len(text) - 200
+    assert core.footer_copyright_year("", text=text) is None

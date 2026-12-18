@@ -3620,8 +3620,8 @@ def footer_copyright_year(html, text=None):
     if text and len(text) < RENDER_TEXT_CAP:
         # A shell's static footer can carry an old year the script replaces.
         # On a short page the last 800 characters are the whole page, so the
-        # tail shrinks to the last third, never under 200.
-        tail = min(COPYRIGHT_TAIL_CHARS, max(200, len(text) // 3))
+        # tail shrinks to the last third.
+        tail = min(COPYRIGHT_TAIL_CHARS, len(text) // 3)
         years.append(_copyright_year_in(text[-tail:], rendered=True))
     years = [y for y in years if y is not None]
     return max(years) if years else None
@@ -3629,13 +3629,14 @@ def footer_copyright_year(html, text=None):
 
 # Map widgets paint their providers' marks with the current year at the foot of
 # the page ("Map data ©2026 Google"), on a site nobody maintains as readily as
-# on one somebody does. On a rendered page, a mark whose owner is one of these
-# is the map's, not the site's. Only the owner's first word is checked, so a
-# site's own line that mentions one later ("Built on Google Sites") still
-# counts. A static <footer> is the site's own markup and is not checked.
+# on one somebody does. On a rendered page, a mark whose whole owner is one of
+# these is the map's, not the site's. The owner has to be the provider's name
+# and nothing more, so "Here Now Collective" and "Built on Google Sites" still
+# count. A static <footer> is the site's own markup and is not checked.
 MAP_ATTRIBUTION_RE = re.compile(
     r"^\W*(?:google|mapbox|openstreetmap|osm|here|esri|carto|maxar|tomtom|leaflet|"
-    r"maptiler|stadia|thunderforest|bing|microsoft|apple|inegi)\b", re.I)
+    r"maptiler|stadia|thunderforest|bing|microsoft|apple|inegi)"
+    r"(?:\s+(?:contributors|inc|llc|technologies|corporation))?\W*$", re.I)
 
 
 def _copyright_year_in(footer, rendered=False):
