@@ -3637,15 +3637,16 @@ _MAP_PROVIDER = (r"(?:google|mapbox|openstreetmap|osm|here|esri|carto|maxar|tomt
                  r"maptiler|stadia|thunderforest|bing|microsoft|apple|inegi)"
                  r"(?:\s+(?:contributors|inc|llc|technologies|corporation))?")
 MAP_ATTRIBUTION_RE = re.compile(
-    r"^\W*" + _MAP_PROVIDER + r"(?:\s*[,/&]\s*" + _MAP_PROVIDER + r")*"
+    # A known provider first, then any co-credits ("Esri, HERE, Garmin, USGS").
+    r"^\W*" + _MAP_PROVIDER + r"(?:\s*[,/&]\s*[\w.\- ]{1,25}?)*"
     # The links a map widget prints after its credit, in the directory's
     # main languages.
     r"(?:\W*$|\W+(?:terms|legal|privacy|improve|report|keyboard|feedback|"
     r"t[eé]rminos|termos|conditions|nutzungsbedingungen|informar|signaler)\b)", re.I)
 # The words a map widget prints before its mark ("Map data ©2026 Google").
 MAP_CREDIT_LEAD_RE = re.compile(
-    r"map data|datos (?:del|de) mapas?|dados (?:do|de) mapas?|"
-    r"donn[ée]es cartographiques|kartendaten", re.I)
+    r"(?:map data|datos (?:del|de) mapas?|dados (?:do|de) mapas?|"
+    r"donn[ée]es cartographiques|kartendaten)\W*$", re.I)
 
 
 def _copyright_year_in(footer, rendered=False):
@@ -4362,7 +4363,9 @@ def score_project(project, budget_s=None):
                 # Only a shell the browser filled in. Text read past a bot wall can be
                 # the wall's own page, and a wall prints its vendor's year.
                 page_copyright_year = footer_copyright_year(
-                    page_html, text=rendered if blocked_text is None else None)
+                    page_html,
+                    text=rendered if blocked_text is None and not looks_like_bot_wall(rendered)
+                    else None)
                 if page_copyright_year:
                     _log(f"    page     → footer copyright {page_copyright_year}")
 

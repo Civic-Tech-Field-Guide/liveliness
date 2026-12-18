@@ -3166,3 +3166,30 @@ def test_text_read_past_a_bot_wall_earns_no_copyright(monkeypatch):
     monkeypatch.setattr(core, "wayback_change_date", lambda u, now=None, **k: None)
     r = core.score_project(Project(name="x", website="https://x.org/"))
     assert "footer copyright" not in r["breakdown"]
+
+
+def test_map_data_in_the_site_prose_keeps_the_copyright():
+    from datetime import datetime, timezone
+    from liveliness import core
+    year = datetime.now(timezone.utc).year
+    text = "Report potholes. " * 30 + "Download open map data for your city. © %d OpenCity" % year
+    assert core.footer_copyright_year("", text=text) == year
+
+
+def test_an_esri_credit_with_other_providers_is_skipped():
+    from datetime import datetime, timezone
+    from liveliness import core
+    year = datetime.now(timezone.utc).year
+    text = "Report potholes. " * 30 + "© %d Esri, HERE, Garmin, USGS, NOAA" % year
+    assert core.footer_copyright_year("", text=text) is None
+
+
+def test_a_wall_the_shell_renders_into_earns_no_copyright(monkeypatch):
+    from datetime import datetime, timezone
+    from liveliness import core
+    _undated_live_site(monkeypatch, core)
+    year = datetime.now(timezone.utc).year
+    _shell_rendered_as(monkeypatch, core,
+                       "Checking your browser before accessing the site. " * 6 + "© %d Imperva Inc." % year)
+    r = core.score_project(Project(name="x", website="https://x.org/"))
+    assert "footer copyright" not in (r["breakdown"] or "")
