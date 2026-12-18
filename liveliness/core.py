@@ -3632,27 +3632,33 @@ def footer_copyright_year(html, rendered_footer=None):
 _MAP_PROVIDER = (r"(?:google|mapbox|openstreetmap|osm|here|esri|carto|maxar|tomtom|leaflet|"
                  r"maptiler|stadia|thunderforest|bing|microsoft|apple|inegi)"
                  r"(?:\s+(?:contributors|inc|llc|technologies|corporation))?")
+# The provider names that are only ever a map's. The rest (Google, HERE, Apple,
+# Microsoft, Bing, OSM) are as likely to be a site's own name, and are read as a
+# map's credit only next to map wording.
+_MAP_PROVIDER_ONLY = (r"(?:mapbox|openstreetmap|esri|carto|maxar|tomtom|leaflet|maptiler|"
+                      r"stadia|thunderforest|inegi)"
+                      r"(?:\s+(?:contributors|inc|llc|technologies|corporation))?")
 # The agencies an ArcGIS credit names after Esri ("Esri, HERE, Garmin, USGS").
 _MAP_AGENCY = (r"|garmin|usgs|noaa|nasa|fao|meti|epa|nps|nga|geotechnologies|"
                r"intermap|increment p|geobase|kadaster|ign|ordnance survey")
 _MAP_LINK = (r"(?:terms(?: of use)?|legal|privacy|improve this map|report a map error|"
              r"keyboard shortcuts|feedback|t[eé]rminos(?: y condiciones)?|termos|conditions|"
              r"nutzungsbedingungen|informar un error(?: en el mapa)?|signaler une erreur)")
+_MAP_COCREDITS = r"(?:\s*[,/&]\s*(?:" + _MAP_PROVIDER + _MAP_AGENCY + r"))*"
 MAP_ATTRIBUTION_RE = re.compile(
-    # A known provider first, then any co-credits: other providers, or the
+    # A map-only provider first, then any co-credits: other providers, or the
     # agencies ArcGIS credits.
-    r"^\W*" + _MAP_PROVIDER +
-    r"(?:\s*[,/&]\s*(?:" + _MAP_PROVIDER + _MAP_AGENCY + r"))*"
+    r"^\W*" + _MAP_PROVIDER_ONLY + _MAP_COCREDITS +
     # Then nothing, or only the links a map widget prints after its credit.
-    r"(?:\W+" + _MAP_LINK + r")*\W*$"
+    r"(?:(?:\W+" + _MAP_LINK + r")*\W*$"
     # Or, with more footer text after it, links a site's own name would not
-    # carry: two of them, or one of several words ("Apple Legal Aid Society"
-    # has one short one and stays the site's).
-    r"|^\W*" + _MAP_PROVIDER +
-    r"(?:\s*[,/&]\s*(?:" + _MAP_PROVIDER + _MAP_AGENCY + r"))*"
-    r"(?:(?:\W+" + _MAP_LINK + r"\b){2}|\W+(?:terms of use|improve this map|"
-    r"report a map error|keyboard shortcuts|t[eé]rminos y condiciones|"
-    r"informar un error|signaler une erreur)\b)", re.I)
+    # carry: two of them, or one of several words.
+    r"|(?:\W+" + _MAP_LINK + r"\b){2}|\W+(?:terms of use|keyboard shortcuts|"
+    r"t[eé]rminos y condiciones)\b)"
+    # Any provider, ambiguous ones included, next to wording only a map prints.
+    r"|^\W*" + _MAP_PROVIDER + _MAP_COCREDITS + r"(?:\W+" + _MAP_LINK + r")*?"
+    r"\W+(?:improve this map|report a map error|"
+    r"informar un error en el mapa|signaler une erreur)\b", re.I)
 # The words a map widget prints before its mark ("Map data ©2026 Google").
 MAP_CREDIT_LEAD_RE = re.compile(
     r"(?:map data|datos (?:del|de) mapas?|dados (?:do|de) mapas?|"
@@ -3732,7 +3738,7 @@ _BOT_WALL_RE = re.compile(
     r"attention required|performing security verification|"
     r"you have been blocked|unusual traffic|ddos protection|"
     r"request unsuccessful|pardon our interruption|"
-    r"security service to protect", re.I)
+    r"security service to protect|complete the security check", re.I)
 
 
 def looks_like_bot_wall(text):
@@ -3835,11 +3841,14 @@ def render_page_text(url):
             # footer can come after the real one.
             footer = page.evaluate(
                 "() => { const all = [...document.querySelectorAll('footer, [role=contentinfo]')]"
-                ".filter(e => !e.closest('article, blockquote, aside, dialog, [role=dialog], [aria-modal]'));"
+                ".filter(e => !e.closest('article, blockquote, aside, dialog, [role=dialog], [aria-modal]')"
+                " && e.getClientRects().length > 0);"
                 " const outer = all.filter(e => !all.some(o => o !== e && o.contains(e)));"
-                " return outer.map(e => e.innerText).filter(t => t && t.trim()).join(' '); }") or ""
-            # The copyright line usually comes last, after the link columns.
-            _RENDERED_FOOTER[url] = re.sub(r"\s+", " ", footer).strip()[-RENDERED_FOOTER_CAP:] or None
+                " return outer.map(e => e.innerText).filter(t => t && t.trim()); }") or []
+            # The copyright line usually comes last, after the link columns, so
+            # each footer keeps its own tail.
+            parts = [re.sub(r"\s+", " ", f).strip()[-RENDERED_FOOTER_CAP:] for f in footer]
+            _RENDERED_FOOTER[url] = " | ".join(p for p in parts if p) or None
         except Exception:
             pass   # the page text already read stands without it
         return re.sub(r"\s+", " ", text).strip()[:RENDER_TEXT_CAP] or None
@@ -4397,6 +4406,7 @@ def score_project(project, budget_s=None):
                     page_html,
                     rendered_footer=_RENDERED_FOOTER.get(website_url)
                     if rendered and blocked_text is None and not looks_like_bot_wall(rendered)
+                    and not looks_like_bot_wall(_RENDERED_FOOTER.get(website_url))
                     else None)
                 if page_copyright_year:
                     _log(f"    page     → footer copyright {page_copyright_year}")

@@ -3021,7 +3021,7 @@ def test_a_map_attribution_is_not_the_site_copyright():
     from liveliness import core
     year = datetime.now(timezone.utc).year
     for mark in ("Map data ©%d Google" % year, "© %d Mapbox © OpenStreetMap" % year,
-                 "Leaflet | © %d HERE" % year, "Imagery ©%d Maxar Technologies" % year):
+                 "Leaflet | © %d Esri" % year, "Imagery ©%d Maxar Technologies" % year):
         assert core.footer_copyright_year("", rendered_footer="Report potholes. " * 30 + mark) is None, mark
     assert core.footer_copyright_year(
         "", rendered_footer="Report potholes. " * 30 + "Map data ©%d Google © %d NodX BC" % (year, year)) == year
@@ -3064,7 +3064,7 @@ def test_a_map_mark_with_the_owner_before_the_year_is_skipped():
     from datetime import datetime, timezone
     from liveliness import core
     year = datetime.now(timezone.utc).year
-    for mark in ("© Google %d" % year, "© OpenStreetMap %d" % year):
+    for mark in ("© Esri %d" % year, "© OpenStreetMap %d" % year):
         assert core.footer_copyright_year("", rendered_footer="Report potholes. " * 30 + mark) is None, mark
 
 
@@ -3082,7 +3082,7 @@ def test_a_map_credit_followed_by_widget_links_is_skipped():
     from datetime import datetime, timezone
     from liveliness import core
     year = datetime.now(timezone.utc).year
-    for mark in ("© %d HERE Terms of use" % year, "© %d Apple Legal" % year,
+    for mark in ("© %d Mapbox Terms of use" % year, "© %d TomTom Legal" % year,
                  "© %d Google Improve this map" % year):
         assert core.footer_copyright_year("", rendered_footer="Report potholes. " * 30 + mark) is None, mark
 
@@ -3214,7 +3214,7 @@ def test_a_map_credit_followed_by_more_footer_text_is_skipped():
     from liveliness import core
     year = datetime.now(timezone.utc).year
     for mark in ("©%d Google Terms Report a map error Accessibility Statement Contact Us" % year,
-                 "© %d HERE Terms of use About us Contact" % year):
+                 "© %d Mapbox Terms of use About us Contact" % year):
         assert core.footer_copyright_year("", rendered_footer="Report potholes. " * 30 + mark) is None, mark
 
 
@@ -3306,3 +3306,43 @@ def test_hidden_and_widget_footers_do_not_hide_the_site_footer():
     core._RENDERED_FOOTER.clear()
     core.render_page_text(url)
     assert "© %d Acme" % year in core._RENDERED_FOOTER.get(url)
+
+
+def test_a_site_named_with_an_ambiguous_provider_word_keeps_its_copyright():
+    # A site's own footer names a provider word as its owner far more often than
+    # it carries a map's credit, so those words need map wording to be skipped.
+    from datetime import datetime, timezone
+    from liveliness import core
+    year = datetime.now(timezone.utc).year
+    for foot in ("© %d Here · Privacy · Legal" % year, "© %d Apple" % year,
+                 "© %d Google" % year, "© Microsoft %d" % year):
+        assert core.footer_copyright_year("", rendered_footer=foot) == year, foot
+    assert core.footer_copyright_year("", rendered_footer="© %d Google Report a map error" % year) is None
+
+
+def test_a_hidden_footer_full_of_links_does_not_push_out_the_copyright():
+    import pytest
+    from liveliness import core
+    if core._get_browser() is None:
+        pytest.skip("no browser")
+    from datetime import datetime, timezone
+    year = datetime.now(timezone.utc).year
+    links = " ".join("Link%d" % i for i in range(300))
+    html = ("<html><body><div id=app></div><script>document.getElementById('app').innerHTML="
+            "'<p>Report potholes.</p><footer>© %d Acme</footer>"
+            "<footer style=display:none>%s</footer>'</script></body></html>" % (year, links))
+    url = "data:text/html;charset=utf-8," + html
+    core._RENDERED_FOOTER.clear()
+    core.render_page_text(url)
+    assert core._RENDERED_FOOTER.get(url) == "© %d Acme" % year
+
+
+def test_a_vendor_page_footer_in_a_shell_earns_no_copyright(monkeypatch):
+    from datetime import datetime, timezone
+    from liveliness import core
+    _undated_live_site(monkeypatch, core)
+    year = datetime.now(timezone.utc).year
+    _shell_rendered_as(monkeypatch, core, "Welcome to our application. " * 20,
+                       footer="Please complete the security check to access. © %d Vendor Inc." % year)
+    r = core.score_project(Project(name="x", website="https://x.org/"))
+    assert "footer copyright" not in (r["breakdown"] or "")
