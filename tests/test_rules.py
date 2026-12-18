@@ -3151,3 +3151,18 @@ def test_an_image_credit_before_the_site_copyright_keeps_it():
     for foot in ("Bilder: Pixabay | © %d Verein Offene Stadt" % year,
                  "Imágenes de Unsplash © %d Ciudad Abierta" % year):
         assert core.footer_copyright_year("", text="Report potholes. " * 30 + foot) == year, foot
+
+
+def test_text_read_past_a_bot_wall_earns_no_copyright(monkeypatch):
+    from datetime import datetime, timezone
+    from liveliness import core
+    _undated_live_site(monkeypatch, core)
+    year = datetime.now(timezone.utc).year
+    monkeypatch.setattr(core, "probe_site", lambda u: (None, False, "blocked"))
+    monkeypatch.setattr(core, "get_page_cached", lambda u: (None, {}))
+    monkeypatch.setattr(core, "render_page_text",
+                        lambda u: "Please wait while we check your request. " * 8 + "© %d Imperva Inc." % year)
+    monkeypatch.setattr(core, "sitemap_date", lambda u, now, **k: None)
+    monkeypatch.setattr(core, "wayback_change_date", lambda u, now=None, **k: None)
+    r = core.score_project(Project(name="x", website="https://x.org/"))
+    assert "footer copyright" not in r["breakdown"]

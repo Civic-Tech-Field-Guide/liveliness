@@ -4359,7 +4359,10 @@ def score_project(project, budget_s=None):
             if page_unreadable:
                 _log(f"    page     → still unread after rendering")
             elif not notice:
-                page_copyright_year = footer_copyright_year(page_html, text=rendered)
+                # Only a shell the browser filled in. Text read past a bot wall can be
+                # the wall's own page, and a wall prints its vendor's year.
+                page_copyright_year = footer_copyright_year(
+                    page_html, text=rendered if blocked_text is None else None)
                 if page_copyright_year:
                     _log(f"    page     → footer copyright {page_copyright_year}")
 
