@@ -3405,8 +3405,22 @@ def test_last_years_copyright_adds_half_of_this_years(monkeypatch):
 
 def test_a_launch_date_still_to_come_keeps_the_lower_floor(monkeypatch):
     from liveliness import core
+    from datetime import datetime, timedelta, timezone
     assert _launch(monkeypatch, core, -30)["score"] == core.RECENT_LAUNCH_SCORE
-    assert _launch(monkeypatch, core, -1)["score"] == 100
+    now = datetime.now(timezone.utc)
+    for ahead, want in ((timedelta(minutes=5), 100), (timedelta(hours=3), 60)):
+        p = Project(name="x", launch_flag="x", added=(now + ahead).isoformat())
+        assert (core.launch_age_days(p, now) >= 0) == (want == 100), ahead
+
+
+def test_a_fresh_launch_behind_a_bot_check_scores_100(monkeypatch):
+    from datetime import datetime, timezone
+    from liveliness import core
+    _launch(monkeypatch, core, 0)
+    monkeypatch.setattr(core, "probe_site", lambda u: (None, False, "blocked"))
+    r = core.score_project(Project(name="x", website="https://x.org/", launch_flag="x",
+                                   added=datetime.now(timezone.utc).date().isoformat()))
+    assert r["score"] == 100
 
 
 def test_a_fresh_launch_behind_a_stale_link_keeps_the_lower_floor(monkeypatch):
