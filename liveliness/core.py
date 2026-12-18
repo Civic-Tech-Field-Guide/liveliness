@@ -103,6 +103,9 @@ _PAGE_CACHE = {}
 # Where each cached page's request ended up, after redirects, for a page that
 # answered 200. The last resorts read it to know where a homepage moved.
 _PAGE_FINAL = {}
+# The text of each rendered page's <footer> (or role=contentinfo) elements, for
+# a page whose footer only exists once its JavaScript runs.
+_RENDERED_FOOTER = {}
 
 
 def get_page_cached(url):
@@ -1620,10 +1623,9 @@ RECENT_LAUNCH_SCORE = 60    # lands in the "Likely Active" band
 # a recent launch alone, from Likely Active into Active.
 COPYRIGHT_FRESH_FLOOR     = 45   # the foot of the "Likely Active" band
 COPYRIGHT_FRESH_BONUS     = 10
-# How much of the end of a browser-rendered page counts as its footer. The
-# rendered text has no markup to find a <footer> in, but a footer paints last.
-# Matches readable_page()'s footer_cap.
-COPYRIGHT_TAIL_CHARS      = 800
+# How much of a rendered page's footer text is kept. Matches readable_page()'s
+# footer_cap.
+RENDERED_FOOTER_CAP       = 800
 # Below this, a Last-Modified header is the server's clock rather than the age
 # of anything on the page.
 LAST_MODIFIED_MIN_AGE_DAYS = 2
@@ -3602,7 +3604,7 @@ def wayback_recency_score(dt, now):
     return COPYRIGHT_FRESH_FLOOR
 
 
-def footer_copyright_year(html, text=None):
+def footer_copyright_year(html, rendered_footer=None):
     """
     The newest year in a copyright line in the footer, or None.
 
@@ -3610,19 +3612,13 @@ def footer_copyright_year(html, text=None):
     is as likely to be a citation as a sign of life, and this is weak enough
     evidence already.
 
-    `text` is the page as a browser rendered it, for a shell whose footer only
-    exists once its JavaScript runs. Its last COPYRIGHT_TAIL_CHARS stand in for
-    the footer, unless the text reached RENDER_TEXT_CAP, where the end read is
-    the middle of the page.
+    `rendered_footer` is the text of the footer a browser painted, for a shell
+    whose footer only exists once its JavaScript runs. A shell's static footer
+    can carry an old year the script replaces, so the newer of the two wins.
     """
     html_footer = (readable_page(html) or {}).get("footer") if html else None
-    years = [_copyright_year_in(html_footer)]
-    if text and len(text) < RENDER_TEXT_CAP:
-        # A shell's static footer can carry an old year the script replaces.
-        # On a short page the last 800 characters are the whole page, so the
-        # tail shrinks to the last third, but never below one footer line.
-        tail = min(COPYRIGHT_TAIL_CHARS, max(len(text) // 3, 150))
-        years.append(_copyright_year_in(text[-tail:], rendered=True))
+    years = [_copyright_year_in(html_footer),
+             _copyright_year_in(rendered_footer, rendered=True)]
     years = [y for y in years if y is not None]
     return max(years) if years else None
 
@@ -3828,6 +3824,10 @@ def render_page_text(url):
         # any low bar well before the content does.
         page.wait_for_timeout(RENDER_SETTLE_MS)
         text = page.evaluate("() => document.body ? document.body.innerText : ''") or ""
+        footer = page.evaluate(
+            "() => [...document.querySelectorAll('footer, [role=contentinfo]')]"
+            ".map(e => e.innerText).join(' ')") or ""
+        _RENDERED_FOOTER[url] = re.sub(r"\s+", " ", footer).strip()[:RENDERED_FOOTER_CAP] or None
         return re.sub(r"\s+", " ", text).strip()[:RENDER_TEXT_CAP] or None
     except Exception as e:
         _log(f"    render   → failed ({type(e).__name__})")
@@ -4120,6 +4120,7 @@ def score_project(project, budget_s=None):
     now    = datetime.now(timezone.utc)
     _PAGE_CACHE.clear()
     _PAGE_FINAL.clear()
+    _RENDERED_FOOTER.clear()
 
     _log(f"\n  [{name}]")
     website_unreadable = bool(project.website) and not _parses(project.website)
@@ -4380,7 +4381,8 @@ def score_project(project, budget_s=None):
                 # the wall's own page, and a wall prints its vendor's year.
                 page_copyright_year = footer_copyright_year(
                     page_html,
-                    text=rendered if blocked_text is None and not looks_like_bot_wall(rendered)
+                    rendered_footer=_RENDERED_FOOTER.get(website_url)
+                    if rendered and blocked_text is None and not looks_like_bot_wall(rendered)
                     else None)
                 if page_copyright_year:
                     _log(f"    page     → footer copyright {page_copyright_year}")
