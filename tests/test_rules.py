@@ -3193,3 +3193,29 @@ def test_a_wall_the_shell_renders_into_earns_no_copyright(monkeypatch):
                        "Checking your browser before accessing the site. " * 6 + "© %d Imperva Inc." % year)
     r = core.score_project(Project(name="x", website="https://x.org/"))
     assert "footer copyright" not in (r["breakdown"] or "")
+
+
+def test_a_short_page_footer_followed_by_links_counts():
+    from datetime import datetime, timezone
+    from liveliness import core
+    year = datetime.now(timezone.utc).year
+    t = ("Reporta baches en el mapa. " * 5 + "© %d NodX BC. Todos los derechos reservados. Aviso de "
+         "privacidad · Términos y condiciones · Contacto · Facebook · Instagram · X" % year)
+    assert core.footer_copyright_year("", text=t) == year
+
+
+def test_org_names_that_start_like_a_map_credit_keep_their_copyright():
+    from datetime import datetime, timezone
+    from liveliness import core
+    year = datetime.now(timezone.utc).year
+    for foot in ("© %d Apple Legal Aid Society" % year, "© %d Google, Acme Civic Foundation" % year,
+                 "© %d Here, there and everywhere" % year):
+        assert core.footer_copyright_year("", text="Report potholes. " * 30 + foot) == year, foot
+
+
+def test_a_long_run_of_map_links_is_still_a_map_credit():
+    from datetime import datetime, timezone
+    from liveliness import core
+    year = datetime.now(timezone.utc).year
+    mark = "©%d Google Keyboard shortcuts Terms of use Report a map error Privacy" % year
+    assert core.footer_copyright_year("", text="Report potholes. " * 30 + mark) is None

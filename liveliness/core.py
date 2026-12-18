@@ -3620,8 +3620,8 @@ def footer_copyright_year(html, text=None):
     if text and len(text) < RENDER_TEXT_CAP:
         # A shell's static footer can carry an old year the script replaces.
         # On a short page the last 800 characters are the whole page, so the
-        # tail shrinks to the last third.
-        tail = min(COPYRIGHT_TAIL_CHARS, len(text) // 3)
+        # tail shrinks to the last third, but never below one footer line.
+        tail = min(COPYRIGHT_TAIL_CHARS, max(len(text) // 3, 150))
         years.append(_copyright_year_in(text[-tail:], rendered=True))
     years = [y for y in years if y is not None]
     return max(years) if years else None
@@ -3636,13 +3636,16 @@ def footer_copyright_year(html, text=None):
 _MAP_PROVIDER = (r"(?:google|mapbox|openstreetmap|osm|here|esri|carto|maxar|tomtom|leaflet|"
                  r"maptiler|stadia|thunderforest|bing|microsoft|apple|inegi)"
                  r"(?:\s+(?:contributors|inc|llc|technologies|corporation))?")
+_MAP_LINK = (r"(?:terms(?: of use)?|legal|privacy|improve this map|report a map error|"
+             r"keyboard shortcuts|feedback|t[eé]rminos(?: y condiciones)?|termos|conditions|"
+             r"nutzungsbedingungen|informar un error(?: en el mapa)?|signaler une erreur)")
 MAP_ATTRIBUTION_RE = re.compile(
-    # A known provider first, then any co-credits ("Esri, HERE, Garmin, USGS").
-    r"^\W*" + _MAP_PROVIDER + r"(?:\s*[,/&]\s*[\w.\- ]{1,25}?)*"
-    # The links a map widget prints after its credit, in the directory's
-    # main languages.
-    r"(?:\W*$|\W+(?:terms|legal|privacy|improve|report|keyboard|feedback|"
-    r"t[eé]rminos|termos|conditions|nutzungsbedingungen|informar|signaler)\b)", re.I)
+    # A known provider first, then any co-credits: other providers, or the
+    # agencies ArcGIS credits by acronym ("Esri, HERE, Garmin, USGS").
+    r"^\W*" + _MAP_PROVIDER +
+    r"(?:\s*[,/&]\s*(?:" + _MAP_PROVIDER + r"|garmin|(?-i:[A-Z]{2,6})))*"
+    # Then nothing, or only the links a map widget prints after its credit.
+    r"(?:\W+" + _MAP_LINK + r")*\W*$", re.I)
 # The words a map widget prints before its mark ("Map data ©2026 Google").
 MAP_CREDIT_LEAD_RE = re.compile(
     r"(?:map data|datos (?:del|de) mapas?|dados (?:do|de) mapas?|"
@@ -3663,7 +3666,10 @@ def _copyright_year_in(footer, rendered=False):
                          r"(?:\s*[-–—]\s*((?:19|20)\d{2}))?", footer, re.I):
         # The owner follows the year; "Map data" comes just before the mark.
         if rendered:
-            owner = re.split(r"©|\(c\)|\|", footer[m.end():m.end() + 30], flags=re.I)[0]
+            window = footer[m.end():m.end() + 60]
+            if m.end() + 60 < len(footer):
+                window = window.rsplit(" ", 1)[0]   # no half word at the cut
+            owner = re.split(r"©|\(c\)|\|", window, flags=re.I)[0]
             between = footer[m.start():m.start(1)]
             between = re.sub(r"^(?:©|\(c\)|copyright)", "", between, flags=re.I)
             lead = re.split(r"©|\d{4}|\|", footer[max(0, m.start() - 25):m.start()])[-1]
