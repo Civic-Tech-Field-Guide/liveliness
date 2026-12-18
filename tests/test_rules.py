@@ -3142,3 +3142,12 @@ def test_a_spanish_map_credit_is_skipped():
     for mark in ("Datos del mapa ©%d Google, INEGI Términos Informar un error" % year,
                  "Données cartographiques ©%d Google Conditions" % year):
         assert core.footer_copyright_year("", text="Report potholes. " * 30 + mark) is None, mark
+
+
+def test_an_image_credit_before_the_site_copyright_keeps_it():
+    from datetime import datetime, timezone
+    from liveliness import core
+    year = datetime.now(timezone.utc).year
+    for foot in ("Bilder: Pixabay | © %d Verein Offene Stadt" % year,
+                 "Imágenes de Unsplash © %d Ciudad Abierta" % year):
+        assert core.footer_copyright_year("", text="Report potholes. " * 30 + foot) == year, foot

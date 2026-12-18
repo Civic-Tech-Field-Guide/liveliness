@@ -3644,8 +3644,8 @@ MAP_ATTRIBUTION_RE = re.compile(
     r"t[eé]rminos|termos|conditions|nutzungsbedingungen|informar|signaler)\b)", re.I)
 # The words a map widget prints before its mark ("Map data ©2026 Google").
 MAP_CREDIT_LEAD_RE = re.compile(
-    r"map data|imagery|datos (?:del|de) mapas?|im[aá]gen(?:es|s)|dados (?:do|de) mapas?|"
-    r"donn[ée]es cartographiques|kartendaten|bilder", re.I)
+    r"map data|datos (?:del|de) mapas?|dados (?:do|de) mapas?|"
+    r"donn[ée]es cartographiques|kartendaten", re.I)
 
 
 def _copyright_year_in(footer, rendered=False):
@@ -3665,7 +3665,7 @@ def _copyright_year_in(footer, rendered=False):
             owner = re.split(r"©|\(c\)|\|", footer[m.end():m.end() + 30], flags=re.I)[0]
             between = footer[m.start():m.start(1)]
             between = re.sub(r"^(?:©|\(c\)|copyright)", "", between, flags=re.I)
-            lead = re.split(r"©|\d{4}", footer[max(0, m.start() - 25):m.start()])[-1]
+            lead = re.split(r"©|\d{4}|\|", footer[max(0, m.start() - 25):m.start()])[-1]
             if (MAP_ATTRIBUTION_RE.search(owner) or MAP_ATTRIBUTION_RE.search(between)
                     or MAP_CREDIT_LEAD_RE.search(lead)):
                 continue
