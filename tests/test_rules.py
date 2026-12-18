@@ -3458,7 +3458,7 @@ def test_a_fresh_launch_sets_status_when_a_sitemap_date_already_scored_100(monke
     assert r["score"] == 100 and r["status"] == "Active"
 
 
-def test_a_fresh_launch_whose_site_timed_out_keeps_the_lower_floor(monkeypatch):
+def test_a_fresh_launch_whose_site_timed_out_scores_100(monkeypatch):
     from datetime import datetime, timedelta, timezone
     from liveliness import core
     _launch(monkeypatch, core, 0)
@@ -3467,7 +3467,7 @@ def test_a_fresh_launch_whose_site_timed_out_keeps_the_lower_floor(monkeypatch):
     monkeypatch.setattr(core, "latest_blog_date", lambda *a: old)
     r = core.score_project(Project(name="x", website="https://x.org/", launch_flag="x",
                                    added=datetime.now(timezone.utc).date().isoformat()))
-    assert r["score"] == core.RECENT_LAUNCH_SCORE
+    assert r["score"] == 100
 
 
 def test_a_launch_planned_far_ahead_is_not_a_launch():
@@ -3488,3 +3488,12 @@ def test_a_launch_behind_a_bot_check_keeps_a_score_past_90_days(monkeypatch):
     added = (datetime.now(timezone.utc) - timedelta(days=91)).date().isoformat()
     r = core.score_project(Project(name="x", website="https://x.org/", launch_flag="x", added=added))
     assert r["score"] == core.RECENT_LAUNCH_SCORE
+
+
+def test_a_fresh_launch_with_no_website_scores_100(monkeypatch):
+    from datetime import datetime, timezone
+    from liveliness import core
+    _launch(monkeypatch, core, 0)
+    r = core.score_project(Project(name="x", launch_flag="x",
+                                   added=datetime.now(timezone.utc).date().isoformat()))
+    assert r["score"] == 100

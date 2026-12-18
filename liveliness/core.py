@@ -4659,13 +4659,14 @@ def score_project(project, budget_s=None):
     fresh_launch = False
     if recent_launch:
         before = score
-        # Only a site that answered, or that sits behind a bot check, carries
-        # a launch to the top. A stale link or a timeout keeps the lower
-        # floor, which never sets Status, so a curator still sees it.
+        # The launch field is the evidence, so a site that couldn't be read
+        # doesn't hold a launch back. A stale link keeps the lower floor,
+        # which never sets Status, so a curator still sees it. A dead or
+        # archived site never gets here.
         # A launch still to come keeps the lower floor too: listed, but not
         # yet out.
         fresh  = (0 <= launch_age_days(project, now) <= FRESH_LAUNCH_DAYS
-                  and site_verdict in ("ok", "blocked"))
+                  and site_verdict != "relink")
         floor  = FRESH_LAUNCH_SCORE if fresh else RECENT_LAUNCH_SCORE
         score  = max(score, floor)
         fresh_launch = fresh
