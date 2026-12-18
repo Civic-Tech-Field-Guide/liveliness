@@ -1615,9 +1615,9 @@ RECENT_LAUNCH_SCORE = 60    # lands in the "Likely Active" band
 # months ago plus a live site would score 55 + 15, exactly on the Active line.
 # What a footer copyright naming this year or last is worth: 10 points on top of
 # whatever else was found, and never less than 45. The floor covers a site
-# being kept up with nothing dated on it. The 10 points stay small:
-# templates print the year on sites nobody touches, so it nudges a score and
-# cannot carry stale work far.
+# being kept up with nothing dated on it. Templates print the year on sites
+# nobody touches, so the points can lift a score that rests on older work, or on
+# a recent launch alone, from Likely Active into Active.
 COPYRIGHT_FRESH_FLOOR     = 45   # the foot of the "Likely Active" band
 COPYRIGHT_FRESH_BONUS     = 10
 # How much of the end of a browser-rendered page counts as its footer. The
@@ -3616,18 +3616,22 @@ def footer_copyright_year(html, text=None):
     the middle of the page.
     """
     html_footer = (readable_page(html) or {}).get("footer") if html else None
-    year = _copyright_year_in(html_footer)
-    if year is None and text and len(text) < RENDER_TEXT_CAP:
-        year = _copyright_year_in(text[-COPYRIGHT_TAIL_CHARS:])
-    return year
+    years = [_copyright_year_in(html_footer)]
+    if text and len(text) < RENDER_TEXT_CAP:
+        # A shell's static footer can carry an old year the script replaces.
+        years.append(_copyright_year_in(text[-COPYRIGHT_TAIL_CHARS:]))
+    years = [y for y in years if y is not None]
+    return max(years) if years else None
 
 
 # Map widgets paint their providers' marks with the current year at the foot of
 # the page ("Map data ©2026 Google"), on a site nobody maintains as readily as
-# on one somebody does. A mark naming one of these is the map's, not the site's.
+# on one somebody does. A mark whose owner is one of these is the map's, not
+# the site's. Only the owner's first word is checked, so a site's own line that
+# mentions one later ("Built on Google Sites") still counts.
 MAP_ATTRIBUTION_RE = re.compile(
-    r"\b(?:map data|imagery|google|mapbox|openstreetmap|osm|here|esri|carto|maxar|"
-    r"tomtom|leaflet|maptiler|stadia|thunderforest|bing|microsoft|apple|inegi)\b", re.I)
+    r"^\W*(?:google|mapbox|openstreetmap|osm|here|esri|carto|maxar|tomtom|leaflet|"
+    r"maptiler|stadia|thunderforest|bing|microsoft|apple|inegi)\b", re.I)
 
 
 def _copyright_year_in(footer):

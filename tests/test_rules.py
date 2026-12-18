@@ -3038,3 +3038,20 @@ def test_a_placeholder_footer_in_the_shell_does_not_hide_the_rendered_one():
     year = datetime.now(timezone.utc).year
     shell = "<html><body><div id='app'></div><footer>Loading the site</footer></body></html>"
     assert core.footer_copyright_year(shell, text="Report potholes. " * 30 + "© %d NodX" % year) == year
+
+
+def test_ordinary_words_after_the_owner_keep_the_copyright():
+    from datetime import datetime, timezone
+    from liveliness import core
+    year = datetime.now(timezone.utc).year
+    for foot in ("© %d Acme. Find us here" % year, "© %d Big Apple Civic Lab" % year,
+                 "© %d Built on Google Sites" % year):
+        assert core.footer_copyright_year("<html><body><footer>%s</footer></body></html>" % foot) == year, foot
+
+
+def test_the_rendered_year_wins_over_an_older_one_in_the_shell():
+    from datetime import datetime, timezone
+    from liveliness import core
+    year = datetime.now(timezone.utc).year
+    shell = "<html><body><div id='app'></div><footer>© 2019 Acme</footer></body></html>"
+    assert core.footer_copyright_year(shell, text="Report potholes. " * 30 + "© %d Acme" % year) == year
