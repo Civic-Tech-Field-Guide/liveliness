@@ -192,7 +192,7 @@ The scorer then adjusts the base score in this order, keeping it between 0 and 1
    - The site did not respond: minus 50.
 3. **Social reachability.** Any reachable social or other account adds 10 in total.
 4. **Recent launch.** A project added to your directory in the last nine months with its launch flag set is raised to at least 60. This doesn't apply when the site did not respond or the address is an archive snapshot.
-5. **Footer copyright.** A copyright line naming this year or last adds 5, and raises the score to at least 45.
+5. **Footer copyright.** A copyright line naming this year or last adds 10, and raises the score to at least 45.
 6. **Closure.** A page saying the project has closed caps the score at 10. This step runs last.
 
 The floors at 45 and 60 only raise scores. They never lower a higher one.

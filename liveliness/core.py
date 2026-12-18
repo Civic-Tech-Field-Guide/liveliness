@@ -1613,13 +1613,13 @@ RECENT_LAUNCH_SCORE = 60    # lands in the "Likely Active" band
 # reduced bonus: enough to keep the listing off the dead-site penalty, not enough
 # to carry stale work upward. With the full bonus, a blog post from eighteen
 # months ago plus a live site would score 55 + 15, exactly on the Active line.
-# What a footer copyright naming this year or last is worth: 5 points on top of
+# What a footer copyright naming this year or last is worth: 10 points on top of
 # whatever else was found, and never less than 45. The floor covers a site
-# being kept up with nothing dated on it. The 5 points are small on purpose:
+# being kept up with nothing dated on it. The 10 points stay small:
 # templates print the year on sites nobody touches, so it nudges a score and
 # cannot carry stale work far.
 COPYRIGHT_FRESH_FLOOR     = 45   # the foot of the "Likely Active" band
-COPYRIGHT_FRESH_BONUS     = 5
+COPYRIGHT_FRESH_BONUS     = 10
 # How much of the end of a browser-rendered page counts as its footer. The
 # rendered text has no markup to find a <footer> in, but a footer paints last.
 # Matches readable_page()'s footer_cap.
