@@ -3403,10 +3403,10 @@ def test_last_years_copyright_adds_half_of_this_years(monkeypatch):
     assert "reads %d" % (now.year - 1) in r["breakdown"] and "(+5)" in r["breakdown"]
 
 
-def test_a_launch_date_still_to_come_is_not_a_launch(monkeypatch):
+def test_a_launch_date_still_to_come_keeps_the_lower_floor(monkeypatch):
     from liveliness import core
-    r = _launch(monkeypatch, core, -30)
-    assert r["score"] != 100 and r["score"] != core.RECENT_LAUNCH_SCORE
+    assert _launch(monkeypatch, core, -30)["score"] == core.RECENT_LAUNCH_SCORE
+    assert _launch(monkeypatch, core, -1)["score"] == 100
 
 
 def test_a_fresh_launch_behind_a_stale_link_keeps_the_lower_floor(monkeypatch):
@@ -3426,6 +3426,17 @@ def test_a_fresh_launch_sets_status_over_a_sitemap_date(monkeypatch):
     from liveliness import core
     _launch(monkeypatch, core, 0)
     when = datetime.now(timezone.utc) - timedelta(days=200)
+    monkeypatch.setattr(core, "sitemap_date", lambda u, now, **k: core.SitemapFind(when, "https://x.org/sitemap.xml"))
+    r = core.score_project(Project(name="x", website="https://x.org/", launch_flag="x",
+                                   added=datetime.now(timezone.utc).date().isoformat()))
+    assert r["score"] == 100 and r["status"] == "Active"
+
+
+def test_a_fresh_launch_sets_status_when_a_sitemap_date_already_scored_100(monkeypatch):
+    from datetime import datetime, timedelta, timezone
+    from liveliness import core
+    _launch(monkeypatch, core, 0)
+    when = datetime.now(timezone.utc) - timedelta(days=1)
     monkeypatch.setattr(core, "sitemap_date", lambda u, now, **k: core.SitemapFind(when, "https://x.org/sitemap.xml"))
     r = core.score_project(Project(name="x", website="https://x.org/", launch_flag="x",
                                    added=datetime.now(timezone.utc).date().isoformat()))
