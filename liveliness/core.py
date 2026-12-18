@@ -3830,13 +3830,14 @@ def render_page_text(url):
         _RENDERED_FOOTER[url] = None
         try:
             # The page's own footer: the last one that is not inside an article,
-            # a quotation or an embed, read from its outermost match.
+            # a quotation, an aside or a dialog, read from its outermost match.
             footer = page.evaluate(
                 "() => { const all = [...document.querySelectorAll('footer, [role=contentinfo]')]"
-                ".filter(e => !e.closest('article, blockquote, aside, iframe'));"
+                ".filter(e => !e.closest('article, blockquote, aside, dialog, [role=dialog], [aria-modal]'));"
                 " const outer = all.filter(e => !all.some(o => o !== e && o.contains(e)));"
                 " return outer.length ? outer[outer.length - 1].innerText : ''; }") or ""
-            _RENDERED_FOOTER[url] = re.sub(r"\s+", " ", footer).strip()[:RENDERED_FOOTER_CAP] or None
+            # The copyright line usually comes last, after the link columns.
+            _RENDERED_FOOTER[url] = re.sub(r"\s+", " ", footer).strip()[-RENDERED_FOOTER_CAP:] or None
         except Exception:
             pass   # the page text already read stands without it
         return re.sub(r"\s+", " ", text).strip()[:RENDER_TEXT_CAP] or None

@@ -3270,3 +3270,21 @@ def test_a_short_org_name_after_a_provider_word_keeps_its_copyright():
     year = datetime.now(timezone.utc).year
     for foot in ("© %d Here, NYC" % year, "© %d Apple, ABC" % year):
         assert core.footer_copyright_year("", rendered_footer=foot) == year, foot
+
+
+def test_a_long_footer_keeps_its_last_line_and_a_dialog_footer_is_skipped():
+    import pytest
+    from liveliness import core
+    if core._get_browser() is None:
+        pytest.skip("no browser")
+    from datetime import datetime, timezone
+    year = datetime.now(timezone.utc).year
+    links = " ".join("Link%d" % i for i in range(300))
+    html = ("<html><body><div id=app></div><script>document.getElementById('app').innerHTML="
+            "'<p>Report potholes.</p><footer>%s © %d Acme</footer>"
+            "<div role=dialog><footer><button>Accept</button></footer></div>'</script></body></html>"
+            % (links, year))
+    url = "data:text/html;charset=utf-8," + html
+    core._RENDERED_FOOTER.clear()
+    core.render_page_text(url)
+    assert core._RENDERED_FOOTER.get(url).endswith("© %d Acme" % year)
