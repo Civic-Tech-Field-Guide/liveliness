@@ -3401,3 +3401,21 @@ def test_last_years_copyright_adds_half_of_this_years(monkeypatch):
     assert core.COPYRIGHT_LAST_YEAR_BONUS == 5
     assert r["score"] == without + core.COPYRIGHT_LAST_YEAR_BONUS
     assert "reads %d" % (now.year - 1) in r["breakdown"] and "(+5)" in r["breakdown"]
+
+
+def test_a_launch_date_still_to_come_is_not_a_launch(monkeypatch):
+    from liveliness import core
+    r = _launch(monkeypatch, core, -30)
+    assert r["score"] != 100 and r["score"] != core.RECENT_LAUNCH_SCORE
+
+
+def test_a_fresh_launch_behind_a_stale_link_keeps_the_lower_floor(monkeypatch):
+    from liveliness import core
+    from datetime import datetime, timedelta, timezone
+    _launch(monkeypatch, core, 0)
+    monkeypatch.setattr(core, "probe_site", lambda u: (None, False, "relink"))
+    old = datetime.now(timezone.utc) - timedelta(days=700)
+    monkeypatch.setattr(core, "latest_blog_date", lambda *a: old)
+    r = core.score_project(Project(name="x", website="https://x.org/", launch_flag="x",
+                                   added=datetime.now(timezone.utc).date().isoformat()))
+    assert r["score"] == core.RECENT_LAUNCH_SCORE

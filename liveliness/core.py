@@ -1785,7 +1785,10 @@ def is_finished_work(project):
 def launch_age_days(project, now):
     """
     Days since the project launched, when it carries anything in the "New
-    launch?" field and has a launch date in `added`. None otherwise.
+    launch?" field and has a launch date in `added`. None otherwise, and None
+    for a launch date still to come: a project that hasn't launched yet is no
+    evidence of anything. A date within a day ahead is clock skew and counts
+    as today.
     """
     if not str(project.launch_flag or "").strip():
         return None
@@ -1798,7 +1801,10 @@ def launch_age_days(project, now):
         return None
     if dt.tzinfo is None:
         dt = dt.replace(tzinfo=timezone.utc)
-    return (now - dt).days
+    age = (now - dt).days
+    if age < -1:
+        return None
+    return max(age, 0)
 
 
 def recently_launched(project, now):
@@ -4652,7 +4658,11 @@ def score_project(project, budget_s=None):
         recent_launch = False
     if recent_launch:
         before = score
-        fresh  = launch_age_days(project, now) <= FRESH_LAUNCH_DAYS
+        # Only a site that answered can carry a launch to the top. A stale link
+        # or a site that timed out keeps the lower floor, which never sets
+        # Status, so a curator still sees it.
+        fresh  = (launch_age_days(project, now) <= FRESH_LAUNCH_DAYS
+                  and website_alive is True)
         floor  = FRESH_LAUNCH_SCORE if fresh else RECENT_LAUNCH_SCORE
         score  = max(score, floor)
         if score > before:
