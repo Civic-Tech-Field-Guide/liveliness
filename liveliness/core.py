@@ -4718,7 +4718,7 @@ def score_project(project, budget_s=None):
 
     # Fully unknown: nothing could be checked at all
     no_signals = (best_date is None and website_alive is None and accessible_count == 0
-                  and not fresh_launch)
+                  and not recent_launch)
 
     # Nothing dated was found anywhere. A reachable website says the address still
     # resolves, not that anyone is still behind it, so this reports Unknown rather

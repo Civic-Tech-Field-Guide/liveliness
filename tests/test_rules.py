@@ -3477,3 +3477,14 @@ def test_a_launch_planned_far_ahead_is_not_a_launch():
     far  = Project(name="x", launch_flag="x", added=(now + timedelta(days=200)).isoformat())
     near = Project(name="x", launch_flag="x", added=(now + timedelta(days=30)).isoformat())
     assert not core.recently_launched(far, now) and core.recently_launched(near, now)
+
+
+def test_a_launch_behind_a_bot_check_keeps_a_score_past_90_days(monkeypatch):
+    from datetime import datetime, timedelta, timezone
+    from liveliness import core
+    _launch(monkeypatch, core, 0)
+    monkeypatch.setattr(core, "probe_site", lambda u: (None, False, "blocked"))
+    monkeypatch.setattr(core, "render_page_text", lambda u: None)
+    added = (datetime.now(timezone.utc) - timedelta(days=91)).date().isoformat()
+    r = core.score_project(Project(name="x", website="https://x.org/", launch_flag="x", added=added))
+    assert r["score"] == core.RECENT_LAUNCH_SCORE
