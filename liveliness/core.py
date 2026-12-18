@@ -3632,21 +3632,24 @@ def footer_copyright_year(html, rendered_footer=None):
 _MAP_PROVIDER = (r"(?:google|mapbox|openstreetmap|osm|here|esri|carto|maxar|tomtom|leaflet|"
                  r"maptiler|stadia|thunderforest|bing|microsoft|apple|inegi)"
                  r"(?:\s+(?:contributors|inc|llc|technologies|corporation))?")
+# The agencies an ArcGIS credit names after Esri ("Esri, HERE, Garmin, USGS").
+_MAP_AGENCY = (r"|garmin|usgs|noaa|nasa|fao|meti|epa|nps|nga|geotechnologies|"
+               r"intermap|increment p|geobase|kadaster|ign|ordnance survey")
 _MAP_LINK = (r"(?:terms(?: of use)?|legal|privacy|improve this map|report a map error|"
              r"keyboard shortcuts|feedback|t[eé]rminos(?: y condiciones)?|termos|conditions|"
              r"nutzungsbedingungen|informar un error(?: en el mapa)?|signaler une erreur)")
 MAP_ATTRIBUTION_RE = re.compile(
     # A known provider first, then any co-credits: other providers, or the
-    # agencies ArcGIS credits by acronym ("Esri, HERE, Garmin, USGS").
+    # agencies ArcGIS credits.
     r"^\W*" + _MAP_PROVIDER +
-    r"(?:\s*[,/&]\s*(?:" + _MAP_PROVIDER + r"|garmin|(?-i:[A-Z]{2,6})))*"
+    r"(?:\s*[,/&]\s*(?:" + _MAP_PROVIDER + _MAP_AGENCY + r"))*"
     # Then nothing, or only the links a map widget prints after its credit.
     r"(?:\W+" + _MAP_LINK + r")*\W*$"
     # Or, with more footer text after it, links a site's own name would not
     # carry: two of them, or one of several words ("Apple Legal Aid Society"
     # has one short one and stays the site's).
     r"|^\W*" + _MAP_PROVIDER +
-    r"(?:\s*[,/&]\s*(?:" + _MAP_PROVIDER + r"|garmin|(?-i:[A-Z]{2,6})))*"
+    r"(?:\s*[,/&]\s*(?:" + _MAP_PROVIDER + _MAP_AGENCY + r"))*"
     r"(?:(?:\W+" + _MAP_LINK + r"\b){2}|\W+(?:terms of use|improve this map|"
     r"report a map error|keyboard shortcuts|t[eé]rminos y condiciones|"
     r"informar un error|signaler une erreur)\b)", re.I)
@@ -3824,10 +3827,18 @@ def render_page_text(url):
         # any low bar well before the content does.
         page.wait_for_timeout(RENDER_SETTLE_MS)
         text = page.evaluate("() => document.body ? document.body.innerText : ''") or ""
-        footer = page.evaluate(
-            "() => [...document.querySelectorAll('footer, [role=contentinfo]')]"
-            ".map(e => e.innerText).join(' ')") or ""
-        _RENDERED_FOOTER[url] = re.sub(r"\s+", " ", footer).strip()[:RENDERED_FOOTER_CAP] or None
+        _RENDERED_FOOTER[url] = None
+        try:
+            # The page's own footer: the last one that is not inside an article,
+            # a quotation or an embed, read from its outermost match.
+            footer = page.evaluate(
+                "() => { const all = [...document.querySelectorAll('footer, [role=contentinfo]')]"
+                ".filter(e => !e.closest('article, blockquote, aside, iframe'));"
+                " const outer = all.filter(e => !all.some(o => o !== e && o.contains(e)));"
+                " return outer.length ? outer[outer.length - 1].innerText : ''; }") or ""
+            _RENDERED_FOOTER[url] = re.sub(r"\s+", " ", footer).strip()[:RENDERED_FOOTER_CAP] or None
+        except Exception:
+            pass   # the page text already read stands without it
         return re.sub(r"\s+", " ", text).strip()[:RENDER_TEXT_CAP] or None
     except Exception as e:
         _log(f"    render   → failed ({type(e).__name__})")

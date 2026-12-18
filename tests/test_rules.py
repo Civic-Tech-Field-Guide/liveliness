@@ -3243,3 +3243,30 @@ def test_the_rendered_footer_is_read_from_its_own_element():
     core._RENDERED_FOOTER.clear()
     core.render_page_text(url)
     assert core._RENDERED_FOOTER.get(url) == "© %d NodX" % year
+
+
+def test_only_the_page_footer_is_read_after_rendering():
+    import pytest
+    from liveliness import core
+    if core._get_browser() is None:
+        pytest.skip("no browser")
+    from datetime import datetime, timezone
+    year = datetime.now(timezone.utc).year
+    cards = "".join("<article><p>Post</p><footer>Posted by someone · 3 comments and more words here "
+                    "to fill the card footer out</footer></article>" for _ in range(12))
+    html = ("<html><body><div id=app></div><script>document.getElementById('app').innerHTML="
+            "'%s<blockquote><footer>© %d Reuters</footer></blockquote>"
+            "<div role=contentinfo><footer>© %d Acme</footer></div>'</script></body></html>"
+            % (cards, year, year))
+    url = "data:text/html;charset=utf-8," + html
+    core._RENDERED_FOOTER.clear()
+    core.render_page_text(url)
+    assert core._RENDERED_FOOTER.get(url) == "© %d Acme" % year
+
+
+def test_a_short_org_name_after_a_provider_word_keeps_its_copyright():
+    from datetime import datetime, timezone
+    from liveliness import core
+    year = datetime.now(timezone.utc).year
+    for foot in ("© %d Here, NYC" % year, "© %d Apple, ABC" % year):
+        assert core.footer_copyright_year("", rendered_footer=foot) == year, foot
