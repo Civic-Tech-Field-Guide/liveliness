@@ -3019,3 +3019,22 @@ def test_a_fresh_copyright_adds_to_the_launch_floor(monkeypatch):
     r = core.score_project(Project(name="x", website="https://x.org/", launch_flag="x",
                                    added=(now - timedelta(days=2)).date().isoformat()))
     assert r["score"] == core.RECENT_LAUNCH_SCORE + core.COPYRIGHT_FRESH_BONUS
+
+
+def test_a_map_attribution_is_not_the_site_copyright():
+    from datetime import datetime, timezone
+    from liveliness import core
+    year = datetime.now(timezone.utc).year
+    for mark in ("Map data ©%d Google" % year, "© %d Mapbox © OpenStreetMap" % year,
+                 "Leaflet | © %d HERE" % year, "Imagery ©%d Maxar Technologies" % year):
+        assert core.footer_copyright_year("", text="Report potholes. " * 30 + mark) is None, mark
+    assert core.footer_copyright_year(
+        "", text="Report potholes. " * 30 + "Map data ©%d Google © %d NodX BC" % (year, year)) == year
+
+
+def test_a_placeholder_footer_in_the_shell_does_not_hide_the_rendered_one():
+    from datetime import datetime, timezone
+    from liveliness import core
+    year = datetime.now(timezone.utc).year
+    shell = "<html><body><div id='app'></div><footer>Loading the site</footer></body></html>"
+    assert core.footer_copyright_year(shell, text="Report potholes. " * 30 + "© %d NodX" % year) == year
