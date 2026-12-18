@@ -191,7 +191,7 @@ The scorer then adjusts the base score in this order, keeping it between 0 and 1
    - The address no longer exists: minus 50.
    - The site did not respond: minus 50.
 3. **Social reachability.** Any reachable social or other account adds 10 in total.
-4. **Recent launch.** A project with its launch flag set and a launch date in the last 90 days scores 100. One with a launch date in the last nine months, a launch date still to come, or a listed page that has moved is raised to at least 60. This doesn't apply when the site did not respond or the address is an archive snapshot.
+4. **Recent launch.** A project with its launch flag set and a launch date in the last 90 days scores 100. One with a launch date in the last nine months or the next 90 days, a listed page that has moved, or a site that timed out is raised to at least 60. This doesn't apply when the site did not respond or the address is an archive snapshot.
 5. **Footer copyright.** A copyright line naming this year adds 10, one naming last year adds 5, and either raises the score to at least 45.
 6. **Closure.** A page saying the project has closed caps the score at 10. This step runs last.
 

@@ -1818,7 +1818,8 @@ def recently_launched(project, now):
     the undated case is short of.
     """
     age = launch_age_days(project, now)
-    return age is not None and age <= RECENT_LAUNCH_DAYS
+    # A launch date further ahead than FRESH_LAUNCH_DAYS is a plan, not a launch.
+    return age is not None and -FRESH_LAUNCH_DAYS <= age <= RECENT_LAUNCH_DAYS
 
 
 # ── What the page says about itself ───────────────────────────────────────────
@@ -4658,12 +4659,13 @@ def score_project(project, budget_s=None):
     fresh_launch = False
     if recent_launch:
         before = score
-        # A stale link keeps the lower floor, which never sets Status, so a
-        # curator still sees it. A dead or archived site never gets here.
+        # Only a site that answered, or that sits behind a bot check, carries
+        # a launch to the top. A stale link or a timeout keeps the lower
+        # floor, which never sets Status, so a curator still sees it.
         # A launch still to come keeps the lower floor too: listed, but not
         # yet out.
         fresh  = (0 <= launch_age_days(project, now) <= FRESH_LAUNCH_DAYS
-                  and site_verdict != "relink")
+                  and site_verdict in ("ok", "blocked"))
         floor  = FRESH_LAUNCH_SCORE if fresh else RECENT_LAUNCH_SCORE
         score  = max(score, floor)
         fresh_launch = fresh
@@ -4715,7 +4717,8 @@ def score_project(project, budget_s=None):
         why.append(closure_sentence(CLOSURE_SOURCE_WORDING, page_closed_phrase, capped))
 
     # Fully unknown: nothing could be checked at all
-    no_signals = (best_date is None and website_alive is None and accessible_count == 0)
+    no_signals = (best_date is None and website_alive is None and accessible_count == 0
+                  and not fresh_launch)
 
     # Nothing dated was found anywhere. A reachable website says the address still
     # resolves, not that anyone is still behind it, so this reports Unknown rather
