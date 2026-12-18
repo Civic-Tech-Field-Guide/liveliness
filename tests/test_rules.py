@@ -3099,3 +3099,27 @@ def test_a_credit_at_the_top_of_a_very_short_rendered_page_is_not_a_footer():
             + "Report potholes on the map. " * 6)
     assert len(text) < 400 and text.index("©") > len(text) - 200
     assert core.footer_copyright_year("", text=text) is None
+
+
+def test_a_map_credit_followed_by_widget_links_is_skipped():
+    from datetime import datetime, timezone
+    from liveliness import core
+    year = datetime.now(timezone.utc).year
+    for mark in ("© %d HERE Terms of use" % year, "© %d Apple Legal" % year,
+                 "© %d Google Improve this map" % year):
+        assert core.footer_copyright_year("", text="Report potholes. " * 30 + mark) is None, mark
+
+
+def test_a_list_letter_c_in_rendered_text_is_not_a_copyright():
+    from liveliness import core
+    text = "Report potholes. " * 40 + "Our goals: (a) open data (b) training (c) 2026 net-zero plan"
+    assert core.footer_copyright_year("", text=text) is None
+
+
+def test_a_future_copyright_year_is_not_fresh(monkeypatch):
+    from datetime import datetime, timezone
+    from liveliness import core
+    _undated_live_site(monkeypatch, core)
+    year = datetime.now(timezone.utc).year
+    _shell_rendered_as(monkeypatch, core, "Report potholes on the map. " * 20 + "© %d NodX" % (year + 4))
+    assert core.score_project(Project(name="x", website="https://x.org/"))["score"] is None

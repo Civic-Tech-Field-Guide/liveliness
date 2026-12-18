@@ -3636,7 +3636,9 @@ def footer_copyright_year(html, text=None):
 MAP_ATTRIBUTION_RE = re.compile(
     r"^\W*(?:google|mapbox|openstreetmap|osm|here|esri|carto|maxar|tomtom|leaflet|"
     r"maptiler|stadia|thunderforest|bing|microsoft|apple|inegi)"
-    r"(?:\s+(?:contributors|inc|llc|technologies|corporation))?\W*$", re.I)
+    r"(?:\s+(?:contributors|inc|llc|technologies|corporation))?"
+    # The links a map widget prints after its credit.
+    r"(?:\W*$|\W+(?:terms|legal|privacy|improve|report|keyboard|feedback)\b)", re.I)
 
 
 def _copyright_year_in(footer, rendered=False):
@@ -3647,7 +3649,9 @@ def _copyright_year_in(footer, rendered=False):
     if not footer:
         return None
     years = []
-    for m in re.finditer(r"(?:©|\(c\)|copyright)[^0-9]{0,20}((?:19|20)\d{2})"
+    # In rendered prose "(c)" is as often a list letter as a copyright mark.
+    mark = r"(?:©|copyright)" if rendered else r"(?:©|\(c\)|copyright)"
+    for m in re.finditer(mark + r"[^0-9]{0,20}((?:19|20)\d{2})"
                          r"(?:\s*[-–—]\s*((?:19|20)\d{2}))?", footer, re.I):
         # The owner follows the year; "Map data" comes just before the mark.
         if rendered:
@@ -4360,7 +4364,7 @@ def score_project(project, budget_s=None):
     # Behind a wall only the archive is asked, since the wall that refused the
     # homepage refuses the sitemap too.
     fresh_copyright = (page_copyright_year is not None
-                       and page_copyright_year >= now.year - 1)
+                       and now.year - 1 <= page_copyright_year <= now.year)
     project_site = url_class == "homepage" or (url_class == "article" and discovered_url)
     # A stale social post scores 0 and is no reason to stop looking.
     # Asked when nothing the project left is recent: a three-year-old commit
