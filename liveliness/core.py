@@ -3633,12 +3633,19 @@ def footer_copyright_year(html, text=None):
 # these is the map's, not the site's. The owner has to be the provider's name
 # and nothing more, so "Here Now Collective" and "Built on Google Sites" still
 # count. A static <footer> is the site's own markup and is not checked.
+_MAP_PROVIDER = (r"(?:google|mapbox|openstreetmap|osm|here|esri|carto|maxar|tomtom|leaflet|"
+                 r"maptiler|stadia|thunderforest|bing|microsoft|apple|inegi)"
+                 r"(?:\s+(?:contributors|inc|llc|technologies|corporation))?")
 MAP_ATTRIBUTION_RE = re.compile(
-    r"^\W*(?:google|mapbox|openstreetmap|osm|here|esri|carto|maxar|tomtom|leaflet|"
-    r"maptiler|stadia|thunderforest|bing|microsoft|apple|inegi)"
-    r"(?:\s+(?:contributors|inc|llc|technologies|corporation))?"
-    # The links a map widget prints after its credit.
-    r"(?:\W*$|\W+(?:terms|legal|privacy|improve|report|keyboard|feedback)\b)", re.I)
+    r"^\W*" + _MAP_PROVIDER + r"(?:\s*[,/&]\s*" + _MAP_PROVIDER + r")*"
+    # The links a map widget prints after its credit, in the directory's
+    # main languages.
+    r"(?:\W*$|\W+(?:terms|legal|privacy|improve|report|keyboard|feedback|"
+    r"t[eé]rminos|termos|conditions|nutzungsbedingungen|informar|signaler)\b)", re.I)
+# The words a map widget prints before its mark ("Map data ©2026 Google").
+MAP_CREDIT_LEAD_RE = re.compile(
+    r"map data|imagery|datos (?:del|de) mapas?|im[aá]gen(?:es|s)|dados (?:do|de) mapas?|"
+    r"donn[ée]es cartographiques|kartendaten|bilder", re.I)
 
 
 def _copyright_year_in(footer, rendered=False):
@@ -3658,11 +3665,14 @@ def _copyright_year_in(footer, rendered=False):
             owner = re.split(r"©|\(c\)|\|", footer[m.end():m.end() + 30], flags=re.I)[0]
             between = footer[m.start():m.start(1)]
             between = re.sub(r"^(?:©|\(c\)|copyright)", "", between, flags=re.I)
-            lead = footer[max(0, m.start() - 12):m.start()]
+            lead = re.split(r"©|\d{4}", footer[max(0, m.start() - 25):m.start()])[-1]
             if (MAP_ATTRIBUTION_RE.search(owner) or MAP_ATTRIBUTION_RE.search(between)
-                    or re.search(r"map data|imagery", lead, re.I)):
+                    or MAP_CREDIT_LEAD_RE.search(lead)):
                 continue
-        years.extend(int(g) for g in m.groups() if g)
+        # A year still to come is a range end or a placeholder, and would hide
+        # this year's mark if it were kept.
+        years.extend(int(g) for g in m.groups()
+                     if g and int(g) <= datetime.now(timezone.utc).year)
     return max(years) if years else None
 
 
