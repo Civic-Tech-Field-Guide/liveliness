@@ -3012,8 +3012,45 @@ def test_a_fresh_copyright_adds_to_the_launch_floor(monkeypatch):
                        "Report potholes on the map. " * 20 + "© %d NodX BC." % now.year,
                        footer="© %d NodX BC." % now.year)
     r = core.score_project(Project(name="x", website="https://x.org/", launch_flag="x",
-                                   added=(now - timedelta(days=2)).date().isoformat()))
+                                   added=(now - timedelta(days=120)).date().isoformat()))
     assert r["score"] == core.RECENT_LAUNCH_SCORE + core.COPYRIGHT_FRESH_BONUS
+
+
+def _launch(monkeypatch, core, days_ago, alive=True):
+    from datetime import datetime, timedelta, timezone
+    _undated_live_site(monkeypatch, core)
+    monkeypatch.setattr(core, "probe_site", lambda u: (alive, False, "ok" if alive else "down"))
+    monkeypatch.setattr(core, "sitemap_date", lambda u, now, **k: None)
+    monkeypatch.setattr(core, "wayback_change_date", lambda u, now=None, **k: None)
+    added = (datetime.now(timezone.utc) - timedelta(days=days_ago)).date().isoformat()
+    return core.score_project(Project(name="x", website="https://x.org/",
+                                      launch_flag="x", added=added))
+
+
+def test_a_launch_in_the_last_90_days_scores_100(monkeypatch):
+    from liveliness import core
+    for days in (0, 30, 90):
+        r = _launch(monkeypatch, core, days)
+        assert r["score"] == 100 and r["activity_status"] == "Active", days
+
+
+def test_a_launch_older_than_90_days_keeps_the_launch_floor(monkeypatch):
+    from liveliness import core
+    for days in (91, 200, 274):
+        assert _launch(monkeypatch, core, days)["score"] == core.RECENT_LAUNCH_SCORE, days
+
+
+def test_a_fresh_launch_does_not_outvote_a_dead_site(monkeypatch):
+    from liveliness import core
+    assert _launch(monkeypatch, core, 10, alive=False)["score"] < core.RECENT_LAUNCH_SCORE
+
+
+def test_a_fresh_launch_needs_the_launch_field(monkeypatch):
+    from datetime import datetime, timezone
+    from liveliness import core
+    now = datetime.now(timezone.utc)
+    assert core.launch_age_days(Project(name="x", added=now.isoformat()), now) is None
+    assert core.launch_age_days(Project(name="x", launch_flag="x", added=now.isoformat()), now) == 0
 
 
 def test_a_map_attribution_is_not_the_site_copyright():
