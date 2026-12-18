@@ -47,6 +47,7 @@ class Project:
     #: applies alongside a recent `added` date.
     launch_flag: str | None = None
 
-    #: When this project was added to your own directory, ISO 8601. Used only
+    #: When this project launched, ISO 8601: the date it was due to launch if
+    #: you have one, or else when it was added to your own directory. Used only
     #: with `launch_flag`.
     added: str | None = None

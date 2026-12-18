@@ -3012,8 +3012,45 @@ def test_a_fresh_copyright_adds_to_the_launch_floor(monkeypatch):
                        "Report potholes on the map. " * 20 + "© %d NodX BC." % now.year,
                        footer="© %d NodX BC." % now.year)
     r = core.score_project(Project(name="x", website="https://x.org/", launch_flag="x",
-                                   added=(now - timedelta(days=2)).date().isoformat()))
+                                   added=(now - timedelta(days=120)).date().isoformat()))
     assert r["score"] == core.RECENT_LAUNCH_SCORE + core.COPYRIGHT_FRESH_BONUS
+
+
+def _launch(monkeypatch, core, days_ago, alive=True):
+    from datetime import datetime, timedelta, timezone
+    _undated_live_site(monkeypatch, core)
+    monkeypatch.setattr(core, "probe_site", lambda u: (alive, False, "ok" if alive else "down"))
+    monkeypatch.setattr(core, "sitemap_date", lambda u, now, **k: None)
+    monkeypatch.setattr(core, "wayback_change_date", lambda u, now=None, **k: None)
+    added = (datetime.now(timezone.utc) - timedelta(days=days_ago)).date().isoformat()
+    return core.score_project(Project(name="x", website="https://x.org/",
+                                      launch_flag="x", added=added))
+
+
+def test_a_launch_in_the_last_90_days_scores_100(monkeypatch):
+    from liveliness import core
+    for days in (0, 30, 90):
+        r = _launch(monkeypatch, core, days)
+        assert r["score"] == 100 and r["activity_status"] == "Active", days
+
+
+def test_a_launch_older_than_90_days_keeps_the_launch_floor(monkeypatch):
+    from liveliness import core
+    for days in (91, 200, 274):
+        assert _launch(monkeypatch, core, days)["score"] == core.RECENT_LAUNCH_SCORE, days
+
+
+def test_a_fresh_launch_does_not_outvote_a_dead_site(monkeypatch):
+    from liveliness import core
+    assert _launch(monkeypatch, core, 10, alive=False)["score"] < core.RECENT_LAUNCH_SCORE
+
+
+def test_a_fresh_launch_needs_the_launch_field(monkeypatch):
+    from datetime import datetime, timezone
+    from liveliness import core
+    now = datetime.now(timezone.utc)
+    assert core.launch_age_days(Project(name="x", added=now.isoformat()), now) is None
+    assert core.launch_age_days(Project(name="x", launch_flag="x", added=now.isoformat()), now) == 0
 
 
 def test_a_map_attribution_is_not_the_site_copyright():
@@ -3364,3 +3401,99 @@ def test_last_years_copyright_adds_half_of_this_years(monkeypatch):
     assert core.COPYRIGHT_LAST_YEAR_BONUS == 5
     assert r["score"] == without + core.COPYRIGHT_LAST_YEAR_BONUS
     assert "reads %d" % (now.year - 1) in r["breakdown"] and "(+5)" in r["breakdown"]
+
+
+def test_a_launch_date_still_to_come_keeps_the_lower_floor(monkeypatch):
+    from liveliness import core
+    from datetime import datetime, timedelta, timezone
+    assert _launch(monkeypatch, core, -30)["score"] == core.RECENT_LAUNCH_SCORE
+    now = datetime.now(timezone.utc)
+    for ahead, want in ((timedelta(minutes=5), 100), (timedelta(hours=3), 60)):
+        p = Project(name="x", launch_flag="x", added=(now + ahead).isoformat())
+        assert (core.launch_age_days(p, now) >= 0) == (want == 100), ahead
+
+
+def test_a_fresh_launch_behind_a_bot_check_scores_100(monkeypatch):
+    from datetime import datetime, timezone
+    from liveliness import core
+    _launch(monkeypatch, core, 0)
+    monkeypatch.setattr(core, "probe_site", lambda u: (None, False, "blocked"))
+    monkeypatch.setattr(core, "render_page_text", lambda u: None)
+    r = core.score_project(Project(name="x", website="https://x.org/", launch_flag="x",
+                                   added=datetime.now(timezone.utc).date().isoformat()))
+    assert r["score"] == 100
+
+
+def test_a_fresh_launch_behind_a_stale_link_keeps_the_lower_floor(monkeypatch):
+    from liveliness import core
+    from datetime import datetime, timedelta, timezone
+    _launch(monkeypatch, core, 0)
+    monkeypatch.setattr(core, "probe_site", lambda u: (None, False, "relink"))
+    old = datetime.now(timezone.utc) - timedelta(days=700)
+    monkeypatch.setattr(core, "latest_blog_date", lambda *a: old)
+    r = core.score_project(Project(name="x", website="https://x.org/", launch_flag="x",
+                                   added=datetime.now(timezone.utc).date().isoformat()))
+    assert r["score"] == core.RECENT_LAUNCH_SCORE
+
+
+def test_a_fresh_launch_sets_status_over_a_sitemap_date(monkeypatch):
+    from datetime import datetime, timedelta, timezone
+    from liveliness import core
+    _launch(monkeypatch, core, 0)
+    when = datetime.now(timezone.utc) - timedelta(days=200)
+    monkeypatch.setattr(core, "sitemap_date", lambda u, now, **k: core.SitemapFind(when, "https://x.org/sitemap.xml"))
+    r = core.score_project(Project(name="x", website="https://x.org/", launch_flag="x",
+                                   added=datetime.now(timezone.utc).date().isoformat()))
+    assert r["score"] == 100 and r["status"] == "Active"
+
+
+def test_a_fresh_launch_sets_status_when_a_sitemap_date_already_scored_100(monkeypatch):
+    from datetime import datetime, timedelta, timezone
+    from liveliness import core
+    _launch(monkeypatch, core, 0)
+    when = datetime.now(timezone.utc) - timedelta(days=1)
+    monkeypatch.setattr(core, "sitemap_date", lambda u, now, **k: core.SitemapFind(when, "https://x.org/sitemap.xml"))
+    r = core.score_project(Project(name="x", website="https://x.org/", launch_flag="x",
+                                   added=datetime.now(timezone.utc).date().isoformat()))
+    assert r["score"] == 100 and r["status"] == "Active"
+
+
+def test_a_fresh_launch_whose_site_timed_out_scores_100(monkeypatch):
+    from datetime import datetime, timedelta, timezone
+    from liveliness import core
+    _launch(monkeypatch, core, 0)
+    monkeypatch.setattr(core, "probe_site", lambda u: (None, False, "unknown"))
+    old = datetime.now(timezone.utc) - timedelta(days=700)
+    monkeypatch.setattr(core, "latest_blog_date", lambda *a: old)
+    r = core.score_project(Project(name="x", website="https://x.org/", launch_flag="x",
+                                   added=datetime.now(timezone.utc).date().isoformat()))
+    assert r["score"] == 100
+
+
+def test_a_launch_planned_far_ahead_is_not_a_launch():
+    from datetime import datetime, timedelta, timezone
+    from liveliness import core
+    now = datetime.now(timezone.utc)
+    far  = Project(name="x", launch_flag="x", added=(now + timedelta(days=200)).isoformat())
+    near = Project(name="x", launch_flag="x", added=(now + timedelta(days=30)).isoformat())
+    assert not core.recently_launched(far, now) and core.recently_launched(near, now)
+
+
+def test_a_launch_behind_a_bot_check_keeps_a_score_past_90_days(monkeypatch):
+    from datetime import datetime, timedelta, timezone
+    from liveliness import core
+    _launch(monkeypatch, core, 0)
+    monkeypatch.setattr(core, "probe_site", lambda u: (None, False, "blocked"))
+    monkeypatch.setattr(core, "render_page_text", lambda u: None)
+    added = (datetime.now(timezone.utc) - timedelta(days=91)).date().isoformat()
+    r = core.score_project(Project(name="x", website="https://x.org/", launch_flag="x", added=added))
+    assert r["score"] == core.RECENT_LAUNCH_SCORE
+
+
+def test_a_fresh_launch_with_no_website_scores_100(monkeypatch):
+    from datetime import datetime, timezone
+    from liveliness import core
+    _launch(monkeypatch, core, 0)
+    r = core.score_project(Project(name="x", launch_flag="x",
+                                   added=datetime.now(timezone.utc).date().isoformat()))
+    assert r["score"] == 100

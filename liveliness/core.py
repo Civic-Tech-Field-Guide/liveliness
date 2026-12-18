@@ -1610,6 +1610,10 @@ SOCIAL_REACHABLE_BONUS_MAX = 10
 # floor rather than a cap: real measured evidence above this still wins.
 RECENT_LAUNCH_DAYS  = 274   # ~9 months
 RECENT_LAUNCH_SCORE = 60    # lands in the "Likely Active" band
+# A launch in the last 90 days is as fresh as any dated signal the scorer reads,
+# so it scores the top of the scale.
+FRESH_LAUNCH_DAYS   = 90
+FRESH_LAUNCH_SCORE  = 100
 
 # A live homepage is only evidence of current work alongside something dated and
 # recent. A site that loads while the newest signal is over a year old earns the
@@ -1778,9 +1782,33 @@ def is_finished_work(project):
     return any(str(f).strip().lower() == "books" for f in (project.formats or []))
 
 
+def launch_age_days(project, now):
+    """
+    Days since the project launched, when it carries anything in the "New
+    launch?" field and has a launch date in `added`. None otherwise. Negative
+    for a launch date still to come. A time up to an hour ahead is clock skew
+    and counts as now.
+    """
+    if not str(project.launch_flag or "").strip():
+        return None
+    created = project.added
+    if not created:
+        return None
+    try:
+        dt = datetime.fromisoformat(str(created).replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=timezone.utc)
+    gap = now - dt
+    if gap < -timedelta(hours=1):
+        return min(gap.days, -1)
+    return max(gap.days, 0)
+
+
 def recently_launched(project, now):
     """
-    True when the listing was added in the last RECENT_LAUNCH_DAYS and carries
+    True when the listing launched in the last RECENT_LAUNCH_DAYS and carries
     anything in the "New launch?" field.
 
     Distinct from the is_excluded() launch rule, which drops a record from
@@ -1789,18 +1817,9 @@ def recently_launched(project, now):
     createdTime is evidence the project is still there, and evidence is what
     the undated case is short of.
     """
-    if not str(project.launch_flag or "").strip():
-        return False
-    created = project.added
-    if not created:
-        return False
-    try:
-        dt = datetime.fromisoformat(str(created).replace("Z", "+00:00"))
-    except ValueError:
-        return False
-    if dt.tzinfo is None:
-        dt = dt.replace(tzinfo=timezone.utc)
-    return (now - dt).days <= RECENT_LAUNCH_DAYS
+    age = launch_age_days(project, now)
+    # A launch date further ahead than FRESH_LAUNCH_DAYS is a plan, not a launch.
+    return age is not None and -FRESH_LAUNCH_DAYS <= age <= RECENT_LAUNCH_DAYS
 
 
 # ── What the page says about itself ───────────────────────────────────────────
@@ -4637,14 +4656,26 @@ def score_project(project, budget_s=None):
                    % ("its address is an archive snapshot" if is_archived
                       else "its website no longer answers"))
         recent_launch = False
+    fresh_launch = False
     if recent_launch:
         before = score
-        score  = max(score, RECENT_LAUNCH_SCORE)
+        # The launch field is the evidence, so a site that couldn't be read
+        # doesn't hold a launch back. A stale link keeps the lower floor,
+        # which never sets Status, so a curator still sees it. A dead or
+        # archived site never gets here.
+        # A launch still to come keeps the lower floor too: listed, but not
+        # yet out.
+        fresh  = (0 <= launch_age_days(project, now) <= FRESH_LAUNCH_DAYS
+                  and site_verdict != "relink")
+        floor  = FRESH_LAUNCH_SCORE if fresh else RECENT_LAUNCH_SCORE
+        score  = max(score, floor)
+        fresh_launch = fresh
         if score > before:
             why.append(_adjustment(
+                "Launched in the last 90 days" if fresh else
                 "Added to the directory in the last nine months and marked as a launch, "
                 "so it is very likely still running",
-                RECENT_LAUNCH_SCORE - before, score - before))
+                floor - before, score - before))
         else:
             why.append("Added to the directory in the last nine months and marked as a "
                        "launch, but the signals found already score higher than that on "
@@ -4687,7 +4718,8 @@ def score_project(project, budget_s=None):
         why.append(closure_sentence(CLOSURE_SOURCE_WORDING, page_closed_phrase, capped))
 
     # Fully unknown: nothing could be checked at all
-    no_signals = (best_date is None and website_alive is None and accessible_count == 0)
+    no_signals = (best_date is None and website_alive is None and accessible_count == 0
+                  and not recent_launch)
 
     # Nothing dated was found anywhere. A reachable website says the address still
     # resolves, not that anyone is still behind it, so this reports Unknown rather
@@ -4709,8 +4741,9 @@ def score_project(project, budget_s=None):
     status          = None      if unknown else score_to_status(score)
     # The sitemap and the archive are the weakest dates there are. A score that
     # rests on them alone can read Active, but it is not the confidence the
-    # Status field asks for, so Status is left alone.
-    if status == "Active" and winner is not None and not winner.own:
+    # Status field asks for, so Status is left alone. A launch in the last 90
+    # days set the score itself, so the weak date beneath it doesn't matter.
+    if status == "Active" and winner is not None and not winner.own and not fresh_launch:
         status = None
     # A listing whose address now redirects to its shutdown notice gets no
     # Status from the rules, queued or not: a fresh commit says the code moved,
