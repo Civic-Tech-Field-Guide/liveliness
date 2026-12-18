@@ -3228,3 +3228,12 @@ def test_a_range_ending_next_year_reads_as_this_year():
     foot = "<html><body><footer>© 2018–%d Acme</footer></body></html>" % (year + 1)
     assert core.footer_copyright_year(foot) == year
     assert core.footer_copyright_year("<html><body><footer>© %d</footer></body></html>" % (year + 4)) is None
+
+
+def test_a_map_credit_followed_by_more_footer_text_is_skipped():
+    from datetime import datetime, timezone
+    from liveliness import core
+    year = datetime.now(timezone.utc).year
+    for mark in ("©%d Google Terms Report a map error Accessibility Statement Contact Us" % year,
+                 "© %d HERE Terms of use About us Contact" % year):
+        assert core.footer_copyright_year("", text="Report potholes. " * 30 + mark) is None, mark

@@ -3645,7 +3645,15 @@ MAP_ATTRIBUTION_RE = re.compile(
     r"^\W*" + _MAP_PROVIDER +
     r"(?:\s*[,/&]\s*(?:" + _MAP_PROVIDER + r"|garmin|(?-i:[A-Z]{2,6})))*"
     # Then nothing, or only the links a map widget prints after its credit.
-    r"(?:\W+" + _MAP_LINK + r")*\W*$", re.I)
+    r"(?:\W+" + _MAP_LINK + r")*\W*$"
+    # Or, with more footer text after it, links a site's own name would not
+    # carry: two of them, or one of several words ("Apple Legal Aid Society"
+    # has one short one and stays the site's).
+    r"|^\W*" + _MAP_PROVIDER +
+    r"(?:\s*[,/&]\s*(?:" + _MAP_PROVIDER + r"|garmin|(?-i:[A-Z]{2,6})))*"
+    r"(?:(?:\W+" + _MAP_LINK + r"\b){2}|\W+(?:terms of use|improve this map|"
+    r"report a map error|keyboard shortcuts|t[eé]rminos y condiciones|"
+    r"informar un error|signaler une erreur)\b)", re.I)
 # The words a map widget prints before its mark ("Map data ©2026 Google").
 MAP_CREDIT_LEAD_RE = re.compile(
     r"(?:map data|datos (?:del|de) mapas?|dados (?:do|de) mapas?|"
