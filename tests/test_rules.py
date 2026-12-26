@@ -3609,3 +3609,19 @@ def test_a_dated_listing_matches_its_own_notice_slug_word_for_word():
     assert core.sunset_landing("https://x.org/2024-30-under-30",
                                "https://x.org/news/2024-30-under-30-sunset/")
     assert core.sunset_landing("https://x.org/2024-widget", "https://x.org/news/2024-widget-sunset/")
+
+
+def test_a_notice_naming_another_year_does_not_match_under_the_items_year_folder():
+    from liveliness import core
+    assert not core.sunset_landing("https://x.org/2024-report",
+                                   "https://x.org/news/2024/05/2023-report-sunset/")
+    assert core.sunset_landing("https://x.org/2024-report",
+                               "https://x.org/news/2024/05/2024-report-sunset/")
+
+
+def test_a_school_year_item_matches_a_notice_from_its_second_year():
+    from liveliness import core
+    assert core.sunset_landing("https://x.org/2024-25-report", "https://x.org/2025/report-sunset/")
+    assert core.sunset_landing("https://x.org/2024-25-report",
+                               "https://x.org/news/2025-03-report-sunset/")
+    assert not core.sunset_landing("https://x.org/2024-25-report", "https://x.org/2023/report-sunset/")

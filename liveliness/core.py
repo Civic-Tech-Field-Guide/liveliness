@@ -710,6 +710,10 @@ def sunset_landing(url, final, name=None):
             # A full date at the front of the slug (2025-01-15-widget-sunset) is
             # when the notice came out, like a /2025/01/ folder, so only a year
             # earlier than the item's rules a match out.
+            listed_years = {listed_year.group(1)} if listed_year else set()
+            school = re.match(r"(\d{4})[-_](\d{2})[-_]", product_seg)
+            if school and int(school.group(2)) == (int(school.group(1)) + 1) % 100:
+                listed_years.add(str(int(school.group(1)) + 1))
             dated = re.match(r"(\d{4})[-_](?:0[1-9]|1[0-2])[-_]", seg)
             body = seg[dated.end():] if dated else seg
             landed_years = [y for y in re.findall(r"(?<!\d)(\d{4})(?!\d)", body) if _is_year(y)]
@@ -717,8 +721,12 @@ def sunset_landing(url, final, name=None):
             for a, b in re.findall(r"(?<!\d)(\d{4})[-_](\d{2})(?!\d)", body):
                 if _is_year(a) and int(b) == (int(a) + 1) % 100:
                     landed_years.append(str(int(a) + 1))
-            if dated and listed_year and _is_year(dated.group(1)) \
-                    and int(dated.group(1)) <= int(listed_year.group(1)):
+            # A year the slug names rules on its own. When to publish the
+            # notice only bounds it: the 2023 report's notice can come out in
+            # 2024 and still be about the 2023 report.
+            slug_names_year = bool(landed_years)
+            if dated and listed_year and _is_year(dated.group(1)) and not slug_names_year \
+                    and int(dated.group(1)) <= max(int(y) for y in listed_years):
                 landed_years.append(dated.group(1))
             # and a /YYYY/ or /YYYY/MM/(DD/) permalink above it.
             # A /YYYY/MM/ permalink is when the notice came out, which can be
@@ -727,12 +735,8 @@ def sunset_landing(url, final, name=None):
                 if re.fullmatch(r"\d{4}", x) and _is_year(x) and listed_year:
                     if int(x) < int(listed_year.group(1)):
                         return False   # published before the item existed
-                    if int(x) == int(listed_year.group(1)):
+                    if x in listed_years and not slug_names_year:
                         landed_years.append(x)
-            listed_years = {listed_year.group(1)} if listed_year else set()
-            school = re.match(r"(\d{4})[-_](\d{2})[-_]", product_seg)
-            if school and int(school.group(2)) == (int(school.group(1)) + 1) % 100:
-                listed_years.add(str(int(school.group(1)) + 1))
             if listed_year and landed_years and not listed_years & set(landed_years):
                 return False
             # An undated notice fits a dated listing unless the rest of its
