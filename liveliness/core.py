@@ -103,6 +103,9 @@ _PAGE_CACHE = {}
 # Where each cached page's request ended up, after redirects, for a page that
 # answered 200. The last resorts read it to know where a homepage moved.
 _PAGE_FINAL = {}
+# The text of each rendered page's <footer> (or role=contentinfo) elements, for
+# a page whose footer only exists once its JavaScript runs.
+_RENDERED_FOOTER = {}
 
 
 def get_page_cached(url):
@@ -1911,19 +1914,27 @@ SOCIAL_REACHABLE_BONUS_MAX = 10
 # floor rather than a cap: real measured evidence above this still wins.
 RECENT_LAUNCH_DAYS  = 274   # ~9 months
 RECENT_LAUNCH_SCORE = 60    # lands in the "Likely Active" band
+# A launch in the last 90 days is as fresh as any dated signal the scorer reads,
+# so it scores the top of the scale.
+FRESH_LAUNCH_DAYS   = 90
+FRESH_LAUNCH_SCORE  = 100
 
 # A live homepage is only evidence of current work alongside something dated and
 # recent. A site that loads while the newest signal is over a year old earns the
 # reduced bonus: enough to keep the listing off the dead-site penalty, not enough
 # to carry stale work upward. With the full bonus, a blog post from eighteen
 # months ago plus a live site would score 55 + 15, exactly on the Active line.
-# What a footer copyright naming this year or last is worth. A floor rather than
-# a bonus: added to a score it would stack on top of stale evidence and lift a
-# project whose last real output was years ago into Active, which is the
-# opposite of what the copyright is being read for. As a floor it decides only
-# the case it is evidence about — a site being kept up with nothing dated on it
-# — and never overrules a dated signal that scored higher on its own.
+# What a footer copyright naming this year or last is worth: 10 points for this year and 5 for last, on top of
+# whatever else was found, and never less than 45. The floor covers a site
+# being kept up with nothing dated on it. Templates print the year on sites
+# nobody touches, so the points can lift a score that rests on older work, or on
+# a recent launch alone, from Likely Active into Active.
 COPYRIGHT_FRESH_FLOOR     = 45   # the foot of the "Likely Active" band
+COPYRIGHT_FRESH_BONUS     = 10   # this year's
+COPYRIGHT_LAST_YEAR_BONUS = 5    # last year's: older, so worth half
+# How much of a rendered page's footer text is kept. Matches readable_page()'s
+# footer_cap.
+RENDERED_FOOTER_CAP       = 800
 # Below this, a Last-Modified header is the server's clock rather than the age
 # of anything on the page.
 LAST_MODIFIED_MIN_AGE_DAYS = 2
@@ -2075,9 +2086,33 @@ def is_finished_work(project):
     return any(str(f).strip().lower() == "books" for f in (project.formats or []))
 
 
+def launch_age_days(project, now):
+    """
+    Days since the project launched, when it carries anything in the "New
+    launch?" field and has a launch date in `added`. None otherwise. Negative
+    for a launch date still to come. A time up to an hour ahead is clock skew
+    and counts as now.
+    """
+    if not str(project.launch_flag or "").strip():
+        return None
+    created = project.added
+    if not created:
+        return None
+    try:
+        dt = datetime.fromisoformat(str(created).replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=timezone.utc)
+    gap = now - dt
+    if gap < -timedelta(hours=1):
+        return min(gap.days, -1)
+    return max(gap.days, 0)
+
+
 def recently_launched(project, now):
     """
-    True when the listing was added in the last RECENT_LAUNCH_DAYS and carries
+    True when the listing launched in the last RECENT_LAUNCH_DAYS and carries
     anything in the "New launch?" field.
 
     Distinct from the is_excluded() launch rule, which drops a record from
@@ -2086,18 +2121,9 @@ def recently_launched(project, now):
     createdTime is evidence the project is still there, and evidence is what
     the undated case is short of.
     """
-    if not str(project.launch_flag or "").strip():
-        return False
-    created = project.added
-    if not created:
-        return False
-    try:
-        dt = datetime.fromisoformat(str(created).replace("Z", "+00:00"))
-    except ValueError:
-        return False
-    if dt.tzinfo is None:
-        dt = dt.replace(tzinfo=timezone.utc)
-    return (now - dt).days <= RECENT_LAUNCH_DAYS
+    age = launch_age_days(project, now)
+    # A launch date further ahead than FRESH_LAUNCH_DAYS is a plan, not a launch.
+    return age is not None and -FRESH_LAUNCH_DAYS <= age <= RECENT_LAUNCH_DAYS
 
 
 # ── What the page says about itself ───────────────────────────────────────────
@@ -2195,6 +2221,26 @@ _MONTH_NAMES = {
         "desember joulukuu Aralık aralik decembrie desembre",
 }
 
+# Russian and Ukrainian, in the nominative, in the genitive a date uses
+# ("7 декабря"), and in their usual abbreviations ("нояб.", "лист."). Cyrillic "листопада" is November in Ukrainian only; the
+# Latin-script "listopad" that clashes between Polish and Croatian stays out.
+_CYRILLIC_MONTH_NAMES = {
+    1:  "январь января січень січня січ",
+    2:  "февраль февраля февр лютий лютого лют",
+    3:  "март марта березень березня берез",
+    4:  "апрель апреля квітень квітня квіт",
+    5:  "май мая травень травня трав",
+    6:  "июнь июня червень червня черв",
+    7:  "июль июля липень липня",
+    8:  "август августа серпень серпня серп",
+    9:  "сентябрь сентября сент вересень вересня верес",
+    10: "октябрь октября жовтень жовтня жовт",
+    11: "ноябрь ноября нояб листопад листопада лист",
+    12: "декабрь декабря грудень грудня груд",
+}
+for _i, _names in _CYRILLIC_MONTH_NAMES.items():
+    _MONTH_NAMES[_i] += " " + _names
+
 _MONTHS = {}
 for _i, _names in _MONTH_NAMES.items():
     for _n in _names.split():
@@ -2221,9 +2267,37 @@ for _abbr, _i in {"jan": 1, "feb": 2, "mar": 3, "apr": 4, "may": 5, "jun": 6,
                   "nov": 11, "dec": 12}.items():
     _MONTHS[_abbr] = _i
 
+# Arabic: the Egyptian and Gulf names, the Maghreb ones, and the Levantine
+# single-word ones, with and without the hamza. Added after the abbreviations
+# above because Arabic does not shorten its month names. Levantine "تشرين" and
+# "كانون" each name two months (the first and second Tishreen, Kanun) and only
+# the word after them tells which, so they stay out; "آب" is too short to tell
+# from an ordinary word.
+_ARABIC_MONTH_NAMES = {
+    1:  "يناير جانفي",
+    2:  "فبراير فيفري شباط",
+    3:  "مارس آذار اذار",
+    4:  "أبريل ابريل إبريل أفريل افريل نيسان",
+    5:  "مايو ماي أيار ايار",
+    6:  "يونيو يونيه جوان حزيران",
+    7:  "يوليو يوليه جويلية تموز",
+    8:  "أغسطس اغسطس أوت اوت",
+    9:  "سبتمبر أيلول ايلول",
+    10: "أكتوبر اكتوبر",
+    11: "نوفمبر",
+    12: "ديسمبر",
+}
+for _i, _names in _ARABIC_MONTH_NAMES.items():
+    for _n in _names.split():
+        _MONTHS[_n] = _i
+
 # A wrong month is worse than no month, so the table is checked at import rather
 # than trusted. Anything that would resolve two ways is a bug in the lists above.
-assert len(_MONTHS) == len(set(_MONTHS)), "duplicate month key"
+_claims = {}
+for _i, _names in list(_MONTH_NAMES.items()) + list(_ARABIC_MONTH_NAMES.items()):
+    for _n in _names.split():
+        _claims.setdefault(_n.lower(), set()).add(_i)
+assert all(len(v) == 1 for v in _claims.values()), "a month name claimed by two months"
 
 # Any Unicode letter, so "février", "März" and "Ağustos" are month names rather
 # than gibberish. [A-Za-z] silently truncated every accented name to the run of
@@ -2236,11 +2310,86 @@ _L = r"[^\W\d_]"
 _DAY = r"(\d{1,2})(?:\.|st|nd|rd|th|er|º|°|ª)?"
 # "16 de septiembre de 2026", "16 di settembre", "16th of March".
 _OF = r"(?:\s+(?:de|di|of|d'))?"
+# Between the parts: spaces, a dot, or nothing after a dot the day or the month
+# already took ("7.DEC.2026"). A hyphen or slash counts only when the same one
+# also stands between the month and the year ("07-Dec-2026"): alone, it is a
+# range ("Mar 3-Dec 2025", "Jan 2024 - Mar 2025"), and reading across it would
+# make a date nobody wrote.
+# A month joined to the day by a dot needs a dot before the year too
+# (7.DEC.2026), so a numbered heading ("Chapter 3.May 2026") is not a date.
+_SEP_DAY = r"(?:(?P<sep>[-/.])|\s+|(?P<dot>(?<=\.)))"
+_SEP_YEAR = r"(?(sep)(?P=sep)|(?(dot)(?:\.|(?<=\.))|[,،]?\s+))"
+# An Arabic month paired with its Levantine name: "ديسمبر/كانون الأول".
+_PAIRED = r"(?:/[\u0600-\u06FF]{2,12}(?:\s+[\u0600-\u06FF]{2,12})?)?"
 
 
-def _parse_date_loose(raw, now):
+_AMBIGUOUS_HEAD = re.compile(r"\d[\d./-]*\d")
+# A range only when another date follows the dash: "05/12/2026 - 18h00" is a time.
+_RANGE_AFTER = re.compile(r"\s*(?:[-–—]|to\b|until\b|bis\b|au\b|al\b|tot\b)\s*"
+                          r"(?=\d{1,2}[/.-]\d|\d{1,2}\.?\s*[^\W\d_]{3}|[^\W\d_]{3,}\.?\s+(?:\d{4}|\d{1,2}(?![:h\d]|\.\d))|\d{4})",
+                          re.I | re.U)
+
+
+# Han, kana and Hangul: pages in Chinese, Japanese and Korean, where
+# 2026.12.05 is the everyday way to write a date.
+_CJK = re.compile(r"[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]")
+# Not a release: "v2024.10.12", "2024.10.12 릴리스", "2025.3.1 版本".
+_NOT_RELEASE = r"(?!\s*(?:버전|版本|版|リリース|릴리스|릴리즈|(?i:ver(?:sion)?\b|release\b|build\b|v\d)))"
+# A full ISO date is a date even before "Release 2.0"; only a CJK version word
+# makes it a tag.
+_NOT_CJK_RELEASE = r"(?!\s*(?:버전|版本|版|リリース|릴리스|릴리즈))"
+# 2026. 12. 7., the Korean way, only on Korean or other CJK text: elsewhere
+# "Top 10 of 2025. 1. 2. 3." is a list.
+# "Release" also opens press releases ("プレスリリース", "Press release"), so
+# only words that mean a version count here.
+_VERSION_BEFORE = re.compile(r"(?:버전|版本|第\s*\d+\s*版|릴리스|릴리즈"
+                             r"|(?i:\b(?:version|ver\.?|build|v)))\s*[:：]?\s*$")
+
+
+def _cjk_dates(s):
+    """The CJK-style dates in s, leaving out release numbers ("版本 2025.03.01")."""
+    for rx in (_CJK_DOTTED, _KO_SPACED):
+        for m in re.finditer(rx, s):
+            if not _VERSION_BEFORE.search(s[max(0, m.start() - 12):m.start()]):
+                yield m
+
+
+_KO_SPACED = r"(?<![\d.])(\d{4})\.\s(\d{1,2})\.\s(\d{1,2})\.(?!\d)"
+_CJK_DOTTED = (r"(?<![A-Za-z\d./-])(\d{4})(?P<s>[./-])(\d{1,2})(?P=s)(\d{1,2})(?![./-]?[0-9A-Za-z])"
+               + _NOT_RELEASE)
+
+
+def _range_follows(s, at):
+    """Where the date after a dash at s[at] starts, or None when what follows
+    is not a date ("- 20 Dec" and "- 20/06/2026" are; "- Sala 3", "- 9am" not)."""
+    m = _RANGE_AFTER.match(s, at)
+    if not m:
+        return None
+    w = re.match(r"[^\W\d_]+", s[m.end():], re.U)
+    if w and w.group(0).lower() not in _MONTHS:
+        return None
+    if re.match(r"\d{1,2}\s*[ap]\.?m\b", s[m.end():], re.I):
+        return None
+    return m.end()
+
+
+def _parse_date_loose(raw, now, whole_value=False, cjk=False):
+    got = _date_with_pos(raw, now, whole_value, cjk)
+    return got[0] if got else None
+
+
+def _date_with_pos(raw, now, whole_value=False, cjk=False):
     """
+    (date, where it starts in the cleaned text, the cleaned text), or None.
+
     A date from any of the shapes a page states one in, or None.
+
+    The first date written counts, whatever its shape: in a range or a line
+    with two dates ("16 September 2026 – 2026-09-20") the first is the one meant.
+
+    whole_value says raw is a tag's whole value (a meta, time or ld+json date),
+    where a dotted 2026.12.07 is a date; in running text it is more often a
+    release number.
 
     Rejects anything in the future or before 2000: a page carrying a 1970 epoch
     stamp or a 2031 copyright is stating a template default, not activity.
@@ -2249,33 +2398,78 @@ def _parse_date_loose(raw, now):
     if not s:
         return None
 
-    m = re.search(r"(\d{4})-(\d{2})-(\d{2})", s)                       # ISO
+    found = _numeric_candidates(s, whole_value)
+    if cjk:
+        for m in _cjk_dates(s):
+            found.append((m.start(), tuple(int(g) for g in m.groups() if g and g.isdigit())))
+    m = re.search(r"(\d{4})-(\d{2})-(\d{2})" + _NOT_CJK_RELEASE, s)                       # ISO
     if m:
-        y, mo, d = (int(g) for g in m.groups())
-    else:
-        # 20 March 2026 / 16. September 2026 / 16 de septiembre de 2026
-        m = re.search(r"%s%s\s+(%s{3,12})\.?%s\s+(\d{4})" % (_DAY, _OF, _L, _OF), s, re.U)
-        if m and m.group(2).lower() in _MONTHS:
-            d, mo, y = int(m.group(1)), _MONTHS[m.group(2).lower()], int(m.group(3))
-        else:
-            m = re.search(r"(%s{3,12})\.?\s+(\d{1,2}),?\s+(\d{4})" % _L, s, re.U)  # March 20, 2026
-            if m and m.group(1).lower() in _MONTHS:
-                mo, d, y = _MONTHS[m.group(1).lower()], int(m.group(2)), int(m.group(3))
-            else:
-                parsed = _parse_numeric_date(s)
-                if not parsed:
-                    return None
-                y, mo, d = parsed
-    try:
-        dt = datetime(y, mo, d, tzinfo=timezone.utc)
-    except ValueError:
+        found.append((m.start(), tuple(int(g) for g in m.groups())))
+    # 2026年12月7日 / 2026년 12월 7일, with the day's own mark: "2026年11月 3件"
+    # is a month archive and a count, not a date.
+    m = re.search(r"(\d{4})\s*[年년]\s*(\d{1,2})\s*[月월]\s*(\d{1,2})\s*[日일]", s)
+    if m:
+        found.append((m.start(), tuple(int(g) for g in m.groups())))
+    # 20 March 2026 / 16. September 2026 / 16 de septiembre de 2026 / 7.DEC.2026
+    # Groups: 1 the day, 2 the separator, 3 the empty dot marker, 4 the month,
+    # 5 the year.
+    for m in re.finditer(r"(?<!\d)%s%s%s(%s{3,12})\.?%s%s%s(\d{4})"
+                         % (_DAY, _OF, _SEP_DAY, _L, _PAIRED, _OF, _SEP_YEAR), s, re.U):
+        if m.group(4).lower() in _MONTHS:
+            found.append((m.start(), (int(m.group(5)), _MONTHS[m.group(4).lower()],
+                                      int(m.group(1)))))
+    for m in re.finditer(r"(%s{3,12})\.?\s+(\d{1,2}),?\s+(\d{4})" % _L, s, re.U):  # March 20, 2026
+        if m.group(1).lower() in _MONTHS:
+            found.append((m.start(), (int(m.group(3)), _MONTHS[m.group(1).lower()],
+                                      int(m.group(2)))))
+    # The earliest date written. A numeric date that could be either day or
+    # month first (12/05/2026) gives way to the next date, unless it opens a
+    # range whose end that next date is. A future or impossible first date
+    # gives no date: the next one may be an older date the label never meant.
+    if cjk:
+        # On CJK pages a version number comes in every year-first shape
+        # ("版本：2025/03/01", "2025-03-01-beta"), so all of them get the check.
+        found = [f for f in found
+                 if not _VERSION_BEFORE.search(s[max(0, f[0] - 12):f[0]])
+                 and not re.match(r"\d{4}[./-]\d{1,2}[./-]\d{1,2}-[A-Za-z]", s[f[0]:])]
+    found.sort(key=lambda f: f[0])
+    while found:
+        pos, ymd = found[0]
+        try:
+            dt = datetime(*ymd, tzinfo=timezone.utc) if ymd else None
+        except ValueError:
+            dt = None
+        if dt:
+            break
+        head = _AMBIGUOUS_HEAD.match(s, pos)
+        end = _range_follows(s, head.end()) if head else None
+        if end is not None and len(found) > 1 and found[1][0] == end:
+            # A range whose end is the next date: a readable end would be the
+            # wrong date to report, and an unreadable one goes with its start.
+            if found[1][1]:
+                return None
+            found.pop(0)
+        found.pop(0)
+    if not found:
         return None
     if dt > now + timedelta(days=1) or dt.year < 2000:
         return None
-    return dt
+    return dt, pos, s
 
 
-def _parse_numeric_date(s):
+_YEAR_FIRST = (r"(?<![A-Za-z\d.,/-])(\d{4})"
+               r"(?:/(\d{2})/(\d{2})|-(\d{2})-(\d{2})"
+               r")"
+               r"(?!\d)" + _NOT_CJK_RELEASE)
+
+
+def _parse_numeric_date(s, whole_value=False):
+    """(y, m, d) from the first all-digits date in s, or None."""
+    found = _numeric_candidates(s, whole_value)
+    return min(found, key=lambda f: f[0])[1] if found else None
+
+
+def _numeric_candidates(s, whole_value=False):
     """
     (y, m, d) from an all-digits date, or None when the order cannot be known.
 
@@ -2289,20 +2483,40 @@ def _parse_numeric_date(s):
     one returns None, which leaves the listing exactly where it would have been
     before any of this existed.
     """
-    m = re.search(r"\b(\d{1,2})\.(\d{1,2})\.(\d{4})\b", s)
-    if m:
-        d, mo, y = (int(g) for g in m.groups())
-        return (y, mo, d) if 1 <= mo <= 12 else None
+    # The first date written wins, whichever form it takes: in a range or a
+    # line with two dates the first is the one the page means
+    # ("16/09/2026 – 2026/09/20").
+    found = []
 
-    m = re.search(r"\b(\d{1,2})[/-](\d{1,2})[/-](\d{4})\b", s)
+    # Year first: 2026/12/07, 2026-12-07, "2026. 12. 7.". No country writes the
+    # day before the month after a leading year, so this order is safe. The year
+    # must not follow another date's separator, or "01.09.2026 - 05.10.2026"
+    # would read its first year as the start of a year-first date.
+    for m in re.finditer(_YEAR_FIRST, s):
+        y, mo, d = [int(g) for g in m.groups() if g is not None]
+        found.append((m.start(), (y, mo, d) if 1 <= mo <= 12 else None))
+    # 2026.12.07 or 2026/1/2 only as the whole value, the way a meta or time tag
+    # gives it; in running text both are release numbers far more often.
+    m = re.fullmatch(r"(\d{4})(?:\.(\d{2})\.(\d{2})|/(\d{1,2})/(\d{1,2}))",
+                     s.strip()) if whole_value else None
     if m:
+        y, mo, d = [int(g) for g in m.groups() if g is not None]
+        found.append((0, (y, mo, d) if 1 <= mo <= 12 else None))
+
+    for m in re.finditer(r"\b(\d{1,2})\.(\d{1,2})\.(\d{4})\b", s):
+        d, mo, y = (int(g) for g in m.groups())
+        found.append((m.start(), (y, mo, d) if 1 <= mo <= 12 else None))
+
+    for m in re.finditer(r"\b(\d{1,2})[/-](\d{1,2})[/-](\d{4})\b", s):
         a, b, y = (int(g) for g in m.groups())
         if a > 12 and 1 <= b <= 12:
-            return (y, b, a)          # first number cannot be a month
-        if b > 12 and 1 <= a <= 12:
-            return (y, a, b)          # second cannot be, so the first is
-        return None                   # both under 13: unknowable, so not read
-    return None
+            got = (y, b, a)           # first number cannot be a month
+        elif b > 12 and 1 <= a <= 12:
+            got = (y, a, b)           # second cannot be, so the first is
+        else:
+            got = None                # both under 13: unknowable, so not read
+        found.append((m.start(), got))
+    return found
 
 
 # Where a page states its own date, best evidence first.
@@ -2330,16 +2544,93 @@ _DATE_LABELS = "|".join([
     r"[úu]ltima\s+atualiza[çc][ãa]o", r"atualizado\s+em", r"publicado\s+em",
     r"ultimo\s+aggiornamento", r"aggiornato\s+il", r"pubblicato\s+il",
     r"laatst\s+bijgewerkt", r"bijgewerkt\s+op", r"gepubliceerd\s+op",
-    r"senast\s+uppdaterad", r"uppdaterad", r"publicerad",
+    r"senast\s+uppdaterad", r"uppdaterad(?:es|e)?", r"publicerad(?:es|e)?",
     r"sist\s+oppdatert", r"oppdatert", r"publisert",
     r"senest\s+opdateret", r"opdateret", r"offentliggjort",
     r"p[äa]ivitetty", r"julkaistu",
     r"son\s+g[üu]ncelleme", r"g[üu]ncellendi", r"yay[ıi]nland[ıi]",
-    r"ultima\s+actualizare", r"actualizat", r"publicat",
+    r"ultima\s+actualizare", r"actualizat[ăa]?", r"publicat[ăa]?",
+    r"snapshot\s+date", r"snapshot",
+    r"последнее\s+обновление", r"дата\s+публикации", r"обновлено", r"опубликовано",
+    r"останнє\s+оновлення", r"дата\s+публікації", r"оновлено", r"опубліковано",
+    r"更新时间", r"更新時間", r"更新日期", r"发布时间", r"發布時間", r"发布日期",
+    r"發佈日期", r"发布于", r"發佈於", r"更新于", r"更新於",
+    r"最終更新日時", r"最終更新日", r"最終更新", r"更新日時", r"更新日", r"公開日時",
+    r"公開日", r"投稿日時", r"投稿日",
+    r"최종\s*수정일", r"수정일", r"게시일", r"작성일", r"등록일", r"업데이트",
+    r"آخر\s+تحديث", r"تاريخ\s+النشر", r"نشر\s+في", r"تم\s+التحديث",
 ])
 
+_GENERIC_LABEL = re.compile(r"snapshot(?:\s+date)?|업데이트", re.I)
+
+
+_WEEKDAYS = {"monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday",
+             "mon", "tue", "tues", "wed", "thu", "thur", "thurs", "fri", "sat", "sun",
+             # Spanish, French, German, Portuguese, Italian, Dutch
+             "lunes", "martes", "miércoles", "jueves", "viernes", "sábado", "domingo",
+             "lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche",
+             "montag", "dienstag", "mittwoch", "donnerstag", "freitag", "samstag", "sonntag",
+             "segunda", "terça", "quarta", "quinta", "sexta", "segunda-feira", "terça-feira",
+             "quarta-feira", "quinta-feira", "sexta-feira", "feira",
+             "lunedì", "martedì", "mercoledì", "giovedì", "venerdì", "sabato", "domenica",
+             "maandag", "dinsdag", "woensdag", "donderdag", "vrijdag", "zaterdag", "zondag",
+             "lun", "mié", "mer", "jeu", "ven", "sam", "dim", "mo", "di", "mi", "do",
+             "fr", "sa", "so", "seg", "ter", "qua", "qui", "sex", "sáb", "dom",
+             "gio", "sab", "ma", "wo", "vr", "za", "zo",
+             # Norwegian, Danish, Swedish, Finnish, Romanian, Turkish, Indonesian, Polish
+             "mandag", "tirsdag", "onsdag", "torsdag", "fredag", "lørdag", "søndag",
+             "måndag", "tisdag", "lördag", "söndag",
+             "maanantai", "tiistai", "keskiviikko", "torstai", "perjantai", "lauantai", "sunnuntai",
+             "luni", "marți", "marti", "miercuri", "joi", "vineri", "sâmbătă", "sambata", "duminică", "duminica",
+             "pazartesi", "salı", "çarşamba", "perşembe", "cuma", "cumartesi", "pazar",
+             "senin", "selasa", "rabu", "kamis", "jumat", "sabtu", "minggu",
+             "poniedziałek", "wtorek", "środa", "czwartek", "piątek", "sobota", "niedziela",
+             # Arabic, Russian, Ukrainian
+             "الأحد", "الاثنين", "الإثنين", "الثلاثاء", "الأربعاء", "الخميس", "الجمعة", "السبت",
+             "понедельник", "вторник", "среда", "четверг", "пятница", "суббота", "воскресенье",
+             "пн", "вт", "ср", "чт", "пт", "сб", "вс",
+             "понеділок", "вівторок", "середа", "четвер", "пʼятниця", "п'ятниця", "субота",
+             "неділя", "нд"}
+
+
+def _words(text):
+    """Words, keeping "п'ятниця" and "segunda-feira" whole."""
+    return re.findall(r"[^\W\d_]+(?:['ʼ’-][^\W\d_]+)*", text, re.U)
+
+
+_DATE_FILLERS = {"st", "nd", "rd", "th", "of", "de", "del", "du", "den", "der", "a", "г"}
+
+
+def _date_leads(text, dt):
+    """
+    True when the text after a generic label opens with its date: a number or a
+    month name first, and no other year ahead of the date's own. "Snapshot
+    2019 report, 7 Dec 2026" and "Snapshot of the network, 3 March 2019" fail.
+    """
+    text = re.sub(r"^[^\w]+", "", text)
+    first = re.match(r"[^\W\d_]+(?:['ʼ’-][^\W\d_]+)*", text, re.U)
+    if first and first.group(0).lower() in _WEEKDAYS:
+        text = re.sub(r"^[.,،\s]+", "", text[first.end():])
+        first = re.match(r"[^\W\d_]+(?:['ʼ’-][^\W\d_]+)*", text, re.U)
+    if not (text[:1].isdigit() or (first and first.group(0).lower() in _MONTHS)):
+        return False
+    year = re.search(r"(?<!\d)\d{4}(?!\d)", text)
+    if not year or int(year.group(0)) != dt.year:
+        return False
+    # Only the date's own words before its year: "12 projects tracked since
+    # 7 Dec 2026" opens with a number that is not the date.
+    words = _words(text[:year.start()])
+    return all(w.lower() in _MONTHS or w.lower() in _DATE_FILLERS for w in words)
+
+# A letter of a script that puts spaces between words: a label must not sit
+# inside such a word ("Publications"). Chinese, Japanese and Korean labels sit
+# inside longer phrases ("页面更新时间") and need no boundary.
+_LATIN_LETTER = r"[^\W\d_\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]"
+# Arabic attaches its conjunctions to the next word ("وتم التحديث").
+_LETTER_BEFORE = r"[^\W\d_\u0600-\u06ff\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]"
+
 _TEXT_DATE_RE = re.compile(
-    r"(%s)\s*[:\-–]?\s*(?=([0-9%s][^<\n|·•]{5,32}))" % (_DATE_LABELS, _L[1:-1]),
+    r"(?<!%s)(%s)(?!%s)\s*[:：\-–]?\s*(?=((?:[^\w<\n]{1,3}\s*)?(?:\d|%s)[^<\n|·•]{5,48}))" % (_LETTER_BEFORE, _DATE_LABELS, _LATIN_LETTER, _L),
     re.I | re.U)
 
 
@@ -2367,24 +2658,47 @@ def page_date_signals(html, headers, now, text=None):
                 stack.extend(node)
             elif isinstance(node, dict):
                 for key in ("dateModified", "datePublished"):
-                    dt = _parse_date_loose(node.get(key), now)
+                    dt = _parse_date_loose(node.get(key), now, whole_value=True)
                     if dt:
                         out.append((dt, "the page's own %s" % key))
                 stack.extend(v for v in node.values() if isinstance(v, (dict, list)))
 
     for prop in _META_DATE_PROPS:
-        dt = _parse_date_loose(meta_content(html, prop), now)
+        dt = _parse_date_loose(meta_content(html, prop), now, whole_value=True)
         if dt:
             out.append((dt, "the page's %s tag" % prop))
 
     for raw in re.findall(r'<time[^>]+datetime=["\']([^"\']+)["\']', html, re.I)[:20]:
-        dt = _parse_date_loose(raw, now)
+        dt = _parse_date_loose(raw, now, whole_value=True)
         if dt:
             out.append((dt, "a date marked up on the page"))
 
     words = text if text is not None else readable_page(html)["text"]
     for m in _TEXT_DATE_RE.finditer(words[:4000]):
-        dt = _parse_date_loose(m.group(2), now)
+        cjk = bool(_CJK.search(m.group(1)))
+        generic = _GENERIC_LABEL.fullmatch(_clean(m.group(1)))
+        after = m.group(2)
+        # The other labels read the 32 characters main always read, more only
+        # when a weekday opens the date ("miércoles, 16 de septiembre de 2026").
+        lead = re.match(r"[^\w]*([^\W\d_]+(?:['ʼ’-][^\W\d_]+)*)([.,،]?)\s*(\d|[^\W\d_]+)?",
+                        after, re.U)
+        # A full weekday name, or an abbreviation with its dot or comma, right
+        # before the day or month: "so far" and "Sat with partners" are words.
+        # A full name may be followed by "the" ("Wednesday the 16th of").
+        weekday = bool(lead and lead.group(1).lower() in _WEEKDAYS and (
+            len(lead.group(1)) > 3
+            or (lead.group(2) and lead.group(3)
+                and (lead.group(3).isdigit() or lead.group(3).lower() in _MONTHS))))
+        if not generic and not weekday:
+            after = after[:33 if after[:1].isdigit() or not after[:1].isalpha() else 32]
+        dt = _parse_date_loose(after, now, cjk=cjk)
+        # A bare "snapshot" or "업데이트" next to today's date is as likely a
+        # header clock or a page built on request as a real update, so those
+        # two labels get the same today-or-yesterday discard as an unlabelled date.
+        # Those two also count only right before a date ("SNAPSHOT 7.DEC.2026"),
+        # never a date somewhere in the sentence after them.
+        if dt and generic and ((now - dt).days < 2 or not _date_leads(m.group(2), dt)):
+            continue
         if dt:
             out.append((dt, 'the page\'s "%s" line' % _clean(m.group(1)).lower()))
 
@@ -2439,8 +2753,17 @@ NEWS_MIN_DATES = 2
 # is as likely to be a founding date as a post. On a page of dated items the
 # newest one is the signal; an old founding date loses to it by construction.
 _BARE_DATE_RE = re.compile(
-    r"(?:%s%s\s+%s{3,12}\.?%s\s+\d{4})|(?:%s{3,12}\.?\s+\d{1,2},?\s+\d{4})"
-    % (r"\d{1,2}", r"(?:\.|\s+de|\s+of)?", r"[^\W\d_]", r"(?:\s+de)?", r"[^\W\d_]"),
+    r"(?:%s%s\s+%s{3,12}\.?%s%s[,،]?\s+\d{4})|(?:%s{3,12}\.?\s+\d{1,2},?\s+\d{4})"
+    % (r"\d{1,2}", r"(?:\.|\s+de|\s+of)?", r"[^\W\d_]", _PAIRED, r"(?:\s+de)?", r"[^\W\d_]")
+    # 2026年12月7日 / 2026년 12월 7일
+    + r"|(?:\d{4}\s*[年년]\s*\d{1,2}\s*[月월]\s*\d{1,2}\s*[日일])"
+    # Year first: 2026/12/07, 2026-12-07, "2026. 12. 7.". Not 2024.04.01 unlabelled:
+    # on a releases page that is a version number.
+    + r"|(?:(?<![A-Za-z\d.,/-])\d{4}(?:/\d{2}/\d{2}|-\d{2}-\d{2})(?!\d)" + _NOT_CJK_RELEASE + r")"
+    # Compact, the same separator on both sides: 7.DEC.2026, 07-Dec-2026, 7/dec/2026
+    + r"|(?:(?<!\d)\d{1,2}\.[^\W\d_]{3,12}\.\d{4})"
+    + r"|(?:(?<!\d)\d{1,2}-[^\W\d_]{3,12}-\d{4})"
+    + r"|(?:(?<!\d)\d{1,2}/[^\W\d_]{3,12}/\d{4})",
     re.U)
 
 
@@ -2499,8 +2822,12 @@ def news_page_dates(url, now):
     out = [(dt, lbl) for dt, lbl in page_date_signals(html, headers, now)
            if lbl != "the server's Last-Modified header"]
     words = readable_page(html)["text"]
-    for raw in _BARE_DATE_RE.findall(words[:12000]):
-        dt = _parse_date_loose(raw, now)
+    cjk = len(_CJK.findall(words[:12000])) >= 20
+    bare = _BARE_DATE_RE.findall(words[:12000])
+    if cjk:
+        bare += [m.group(0) for m in _cjk_dates(words[:12000])]
+    for raw in bare:
+        dt = _parse_date_loose(raw, now, cjk=cjk)
         # Today's date, unlabelled, is a header widget far more often than a
         # post: news templates print the current date above the masthead, and
         # believing it would score every such site as updated this morning.
@@ -2582,7 +2909,7 @@ class SitemapFind(NamedTuple):
     # the site gave for a page, so it is reported as the last activity.
     page_date: datetime | None = None
 # The sitemap may lift a listing out of Unknown and never push one down. A
-# lastmod up to eighteen months old scores 40 as the site's own date, and the 5
+# lastmod up to eighteen months old scores at least 40, and the 5
 # a responding site earns brings that to 45, the foot of Likely Active. Older
 # dates would land a live site in Possibly Inactive or Inactive on the strength
 # of a file visitors do not read, so they count for nothing and the archive
@@ -3139,7 +3466,7 @@ def sitemap_date(url, now, deadline=None, landed=None):
             # A page date 13 to 18 months old scores below a recent publish,
             # so the publish is the better evidence then.
             if (recent_build is not None and wayback_recency_score(recent_build.date, now)
-                    > page_recency_score(found.date, now)):
+                    > sitemap_recency_score(found.date, now)):
                 return recent_build._replace(page_date=found.date)
             # Reported as the file that carried the date, for the breakdown.
             return found
@@ -3601,21 +3928,97 @@ def wayback_recency_score(dt, now):
     return COPYRIGHT_FRESH_FLOOR
 
 
-def footer_copyright_year(html):
+def footer_copyright_year(html, rendered_footer=None):
     """
     The newest year in a copyright line in the footer, or None.
 
     Only the footer, and only next to a copyright mark. A bare year in body text
     is as likely to be a citation as a sign of life, and this is weak enough
     evidence already.
+
+    `rendered_footer` is the text of the footer a browser painted, for a shell
+    whose footer only exists once its JavaScript runs. A shell's static footer
+    can carry an old year the script replaces, so the newer of the two wins.
     """
-    footer = (readable_page(html) or {}).get("footer")
+    html_footer = (readable_page(html) or {}).get("footer") if html else None
+    years = [_copyright_year_in(html_footer),
+             _copyright_year_in(rendered_footer, rendered=True)]
+    years = [y for y in years if y is not None]
+    return max(years) if years else None
+
+
+# Map widgets paint their providers' marks with the current year at the foot of
+# the page ("Map data ©2026 Google"), on a site nobody maintains as readily as
+# on one somebody does. On a rendered page, a mark whose whole owner is one of
+# these is the map's, not the site's. The owner has to be the provider's name
+# and nothing more, so "Here Now Collective" and "Built on Google Sites" still
+# count. A static <footer> is the site's own markup and is not checked.
+_MAP_PROVIDER = (r"(?:google|mapbox|openstreetmap|osm|here|esri|carto|maxar|tomtom|leaflet|"
+                 r"maptiler|stadia|thunderforest|bing|microsoft|apple|inegi)"
+                 r"(?:\s+(?:contributors|inc|llc|technologies|corporation))?")
+# The provider names that are only ever a map's. The rest (Google, HERE, Apple,
+# Microsoft, Bing, OSM) are as likely to be a site's own name, and are read as a
+# map's credit only next to map wording.
+_MAP_PROVIDER_ONLY = (r"(?:mapbox|openstreetmap|esri|carto|maxar|tomtom|leaflet|maptiler|"
+                      r"stadia|thunderforest|inegi)"
+                      r"(?:\s+(?:contributors|inc|llc|technologies|corporation))?")
+# The agencies an ArcGIS credit names after Esri ("Esri, HERE, Garmin, USGS").
+_MAP_AGENCY = (r"|garmin|usgs|noaa|nasa|fao|meti|epa|nps|nga|geotechnologies|"
+               r"intermap|increment p|geobase|kadaster|ign|ordnance survey")
+_MAP_LINK = (r"(?:terms(?: of use)?|legal|privacy|improve this map|report a map error|"
+             r"keyboard shortcuts|feedback|t[eé]rminos(?: y condiciones)?|termos|conditions|"
+             r"nutzungsbedingungen|informar un error(?: en el mapa)?|signaler une erreur)")
+_MAP_COCREDITS = r"(?:\s*[,/&]\s*(?:" + _MAP_PROVIDER + _MAP_AGENCY + r"))*"
+MAP_ATTRIBUTION_RE = re.compile(
+    # A map-only provider first, then any co-credits: other providers, or the
+    # agencies ArcGIS credits.
+    r"^\W*" + _MAP_PROVIDER_ONLY + _MAP_COCREDITS +
+    # Then nothing, or only the links a map widget prints after its credit.
+    r"(?:(?:\W+" + _MAP_LINK + r")*\W*$"
+    # Or, with more footer text after it, links a site's own name would not
+    # carry: two of them, or one of several words.
+    r"|(?:\W+" + _MAP_LINK + r"\b){2}|\W+(?:terms of use|keyboard shortcuts|"
+    r"t[eé]rminos y condiciones)\b)"
+    # Any provider, ambiguous ones included, next to wording only a map prints.
+    r"|^\W*" + _MAP_PROVIDER + _MAP_COCREDITS + r"(?:\W+" + _MAP_LINK + r")*?"
+    r"\W+(?:improve this map|report a map error|"
+    r"informar un error en el mapa|signaler une erreur)\b", re.I)
+# The words a map widget prints before its mark ("Map data ©2026 Google").
+MAP_CREDIT_LEAD_RE = re.compile(
+    r"(?:map data|datos (?:del|de) mapas?|dados (?:do|de) mapas?|"
+    r"donn[ée]es cartographiques|kartendaten)\W*$", re.I)
+
+
+def _copyright_year_in(footer, rendered=False):
+    """
+    The newest year next to a copyright mark in `footer`. On `rendered` text,
+    marks that belong to a map widget are skipped.
+    """
     if not footer:
         return None
     years = []
-    for m in re.finditer(r"(?:©|\(c\)|copyright)[^0-9]{0,20}((?:19|20)\d{2})"
+    # In rendered prose "(c)" is as often a list letter as a copyright mark.
+    mark = r"(?:©|copyright)" if rendered else r"(?:©|\(c\)|copyright)"
+    for m in re.finditer(mark + r"[^0-9]{0,20}((?:19|20)\d{2})"
                          r"(?:\s*[-–—]\s*((?:19|20)\d{2}))?", footer, re.I):
-        years.extend(int(g) for g in m.groups() if g)
+        # The owner follows the year; "Map data" comes just before the mark.
+        if rendered:
+            window = footer[m.end():m.end() + 60]
+            if m.end() + 60 < len(footer):
+                window = window.rsplit(" ", 1)[0]   # no half word at the cut
+            owner = re.split(r"©|\(c\)|\|", window, flags=re.I)[0]
+            between = footer[m.start():m.start(1)]
+            between = re.sub(r"^(?:©|\(c\)|copyright)", "", between, flags=re.I)
+            lead = re.split(r"©|\d{4}|\|", footer[max(0, m.start() - 25):m.start()])[-1]
+            if (MAP_ATTRIBUTION_RE.search(owner) or MAP_ATTRIBUTION_RE.search(between)
+                    or MAP_CREDIT_LEAD_RE.search(lead)):
+                continue
+        # Next year is a site rolling over early or a time zone ahead of UTC,
+        # and reads as this year. Anything later is a placeholder, and would
+        # hide this year's mark if it were kept.
+        this_year = datetime.now(timezone.utc).year
+        years.extend(min(int(g), this_year) for g in m.groups()
+                     if g and int(g) <= this_year + 1)
     return max(years) if years else None
 
 
@@ -3659,7 +4062,7 @@ _BOT_WALL_RE = re.compile(
     r"attention required|performing security verification|"
     r"you have been blocked|unusual traffic|ddos protection|"
     r"request unsuccessful|pardon our interruption|"
-    r"security service to protect", re.I)
+    r"security service to protect|complete the security check", re.I)
 
 
 def looks_like_bot_wall(text):
@@ -3754,6 +4157,24 @@ def render_page_text(url):
         # any low bar well before the content does.
         page.wait_for_timeout(RENDER_SETTLE_MS)
         text = page.evaluate("() => document.body ? document.body.innerText : ''") or ""
+        _RENDERED_FOOTER[url] = None
+        try:
+            # The page's own footer: every visible outermost footer that is not
+            # inside an article, a quotation, an aside or a dialog, in page
+            # order. All of them, since a cookie widget or a hidden mobile
+            # footer can come after the real one.
+            footer = page.evaluate(
+                "() => { const all = [...document.querySelectorAll('footer, [role=contentinfo]')]"
+                ".filter(e => !e.closest('article, blockquote, aside, dialog, [role=dialog], [aria-modal]')"
+                " && e.getClientRects().length > 0);"
+                " const outer = all.filter(e => !all.some(o => o !== e && o.contains(e)));"
+                " return outer.map(e => e.innerText).filter(t => t && t.trim()); }") or []
+            # The copyright line usually comes last, after the link columns, so
+            # each footer keeps its own tail.
+            parts = [re.sub(r"\s+", " ", f).strip()[-RENDERED_FOOTER_CAP:] for f in footer]
+            _RENDERED_FOOTER[url] = " | ".join(p for p in parts if p) or None
+        except Exception:
+            pass   # the page text already read stands without it
         return re.sub(r"\s+", " ", text).strip()[:RENDER_TEXT_CAP] or None
     except Exception as e:
         _log(f"    render   → failed ({type(e).__name__})")
@@ -3907,10 +4328,23 @@ def page_recency_score(dt, now):
     if age_days <= 90:   return 70
     if age_days <= 180:  return 65
     if age_days <= 365:  return 55
-    if age_days <= STALE_AFTER_DAYS: return 40
+    if age_days <= STALE_AFTER_DAYS: return 50
     if age_days <= 1095: return 25
     if age_days <= 1825: return 10
     return 3
+
+
+# A sitemap lastmod between a year and eighteen months old stays under the 45 a
+# recent publish or archive change earns, so either of those still outranks it.
+SITEMAP_OLD_SCORE = 40
+
+
+def sitemap_recency_score(dt, now):
+    """Score for a sitemap lastmod: a page date's, held to SITEMAP_OLD_SCORE past a year."""
+    score = page_recency_score(dt, now)
+    if dt is not None and (now - dt).days > 365:
+        return min(score, SITEMAP_OLD_SCORE)
+    return score
 
 
 def website_alive_bonus(best_date, now):
@@ -4033,6 +4467,7 @@ def score_project(project, budget_s=None):
     now    = datetime.now(timezone.utc)
     _PAGE_CACHE.clear()
     _PAGE_FINAL.clear()
+    _RENDERED_FOOTER.clear()
 
     _log(f"\n  [{name}]")
     website_unreadable = bool(project.website) and not _parses(project.website)
@@ -4289,7 +4724,14 @@ def score_project(project, budget_s=None):
             if page_unreadable:
                 _log(f"    page     → still unread after rendering")
             elif not notice:
-                page_copyright_year = footer_copyright_year(page_html)
+                # Only a shell the browser filled in. Text read past a bot wall can be
+                # the wall's own page, and a wall prints its vendor's year.
+                page_copyright_year = footer_copyright_year(
+                    page_html,
+                    rendered_footer=_RENDERED_FOOTER.get(website_url)
+                    if rendered and blocked_text is None and not looks_like_bot_wall(rendered)
+                    and not looks_like_bot_wall(_RENDERED_FOOTER.get(website_url))
+                    else None)
                 if page_copyright_year:
                     _log(f"    page     → footer copyright {page_copyright_year}")
 
@@ -4304,7 +4746,7 @@ def score_project(project, budget_s=None):
     # Behind a wall only the archive is asked, since the wall that refused the
     # homepage refuses the sitemap too.
     fresh_copyright = (page_copyright_year is not None
-                       and page_copyright_year >= now.year - 1)
+                       and now.year - 1 <= page_copyright_year <= now.year)
     project_site = url_class == "homepage" or (url_class == "article" and discovered_url)
     # A stale social post scores 0 and is no reason to stop looking.
     # Asked when nothing the project left is recent: a three-year-old commit
@@ -4326,10 +4768,12 @@ def score_project(project, budget_s=None):
         html=homepage_html, text=homepage_text)
     if last_resorts and not parked:
         found = None
-        # The last resorts get the caller's budget, or LAST_RESORTS_S of their
-        # own when the caller gave none, so nothing can run past it unbounded.
+        # The last resorts get LAST_RESORTS_S of their own, cut shorter when the
+        # caller's budget runs out first. A large budget never lengthens them:
+        # a slow archive would otherwise take whatever the caller had left on
+        # every project.
         stage = time.monotonic() + LAST_RESORTS_S
-        lr_deadline = deadline if deadline is not None else stage
+        lr_deadline = stage if deadline is None else min(deadline, stage)
         # Where the homepage moved, worked out once for both last resorts.
         # The parked verdict is already settled above, and the last resorts
         # only run on a page that is not parked.
@@ -4347,10 +4791,10 @@ def score_project(project, budget_s=None):
                     if found.page_date is not None:
                         # The publish scores; the older page date is still the
                         # newest the site gave a page, so it stays on record.
-                        candidates.append(Candidate(page_recency_score(found.page_date, now),
+                        candidates.append(Candidate(sitemap_recency_score(found.page_date, now),
                                            found.page_date, SITEMAP_LABEL, SITEMAP))
                 else:
-                    candidates.append(Candidate(page_recency_score(found.date, now), found.date,
+                    candidates.append(Candidate(sitemap_recency_score(found.date, now), found.date,
                                        SITEMAP_LABEL, SITEMAP))
                     _log(f"    sitemap  → newest change {found.date:%Y-%m-%d} in {found.source[:70]}")
             else:
@@ -4494,26 +4938,9 @@ def score_project(project, budget_s=None):
             f"{'' if accessible_count == 1 else 's'} reachable",
             social_bonus, score - before))
 
-    # A footer copyright naming this year or last. Weak on its own — plenty of
-    # templates render the year server-side or in JS on a site nobody has touched
-    # in years — so it is worth a little and never a date. It does count as
-    # evidence, though, which is enough to keep the listing out of Unknown: a
-    # page that is being rebuilt each year is not a page nothing is known about.
     if page_unreadable:
         why.append("The website answers, but its text is built in the browser, so "
                    "nothing on the page could be read without running it")
-
-    if fresh_copyright:
-        before = score
-        score  = max(score, COPYRIGHT_FRESH_FLOOR)
-        if score > before:
-            why.append(_adjustment(
-                "The site's footer copyright reads %d, so it is being kept up even "
-                "though nothing on it is dated" % page_copyright_year,
-                COPYRIGHT_FRESH_FLOOR - before, score - before))
-        else:
-            why.append("The site's footer copyright reads %d, which the signals above "
-                       "already account for" % page_copyright_year)
 
     # A recent launch is evidence in its own right, and the only positive
     # evidence available for a listing with nothing dated anywhere. Applied as a
@@ -4533,18 +4960,50 @@ def score_project(project, budget_s=None):
                    % ("its address is an archive snapshot" if is_archived
                       else "its website no longer answers"))
         recent_launch = False
+    fresh_launch = False
     if recent_launch:
         before = score
-        score  = max(score, RECENT_LAUNCH_SCORE)
+        # The launch field is the evidence, so a site that couldn't be read
+        # doesn't hold a launch back. A stale link keeps the lower floor,
+        # which never sets Status, so a curator still sees it. A dead or
+        # archived site never gets here.
+        # A launch still to come keeps the lower floor too: listed, but not
+        # yet out.
+        fresh  = (0 <= launch_age_days(project, now) <= FRESH_LAUNCH_DAYS
+                  and site_verdict != "relink")
+        floor  = FRESH_LAUNCH_SCORE if fresh else RECENT_LAUNCH_SCORE
+        score  = max(score, floor)
+        fresh_launch = fresh
         if score > before:
             why.append(_adjustment(
+                "Launched in the last 90 days" if fresh else
                 "Added to the directory in the last nine months and marked as a launch, "
                 "so it is very likely still running",
-                RECENT_LAUNCH_SCORE - before, score - before))
+                floor - before, score - before))
         else:
             why.append("Added to the directory in the last nine months and marked as a "
                        "launch, but the signals found already score higher than that on "
                        "their own")
+
+    # A footer copyright naming this year or last. Weak on its own — plenty of
+    # templates render the year server-side or in JS on a site nobody has touched
+    # in years — so it is worth a little and never a date. It does count as
+    # evidence, though, which is enough to keep the listing out of Unknown: a
+    # page that is being rebuilt each year is not a page nothing is known about.
+    # Applied after the launch floor so a recent launch with a kept-up footer
+    # scores above one without.
+    if fresh_copyright:
+        before = score
+        bonus  = COPYRIGHT_FRESH_BONUS if page_copyright_year >= now.year else COPYRIGHT_LAST_YEAR_BONUS
+        score  = min(max(score + bonus, COPYRIGHT_FRESH_FLOOR), 100)
+        if score > before:
+            why.append(_adjustment(
+                "The site's footer copyright reads %d, so someone is keeping the site up"
+                % page_copyright_year,
+                max(bonus, COPYRIGHT_FRESH_FLOOR - before), score - before))
+        else:
+            why.append("The site's footer copyright reads %d, which the signals above "
+                       "already account for" % page_copyright_year)
 
     if notice:
         why.append("The listed address now redirects to %s, which reads as a shutdown "
@@ -4563,7 +5022,8 @@ def score_project(project, budget_s=None):
         why.append(closure_sentence(CLOSURE_SOURCE_WORDING, page_closed_phrase, capped))
 
     # Fully unknown: nothing could be checked at all
-    no_signals = (best_date is None and website_alive is None and accessible_count == 0)
+    no_signals = (best_date is None and website_alive is None and accessible_count == 0
+                  and not recent_launch)
 
     # Nothing dated was found anywhere. A reachable website says the address still
     # resolves, not that anyone is still behind it, so this reports Unknown rather
@@ -4585,8 +5045,9 @@ def score_project(project, budget_s=None):
     status          = None      if unknown else score_to_status(score)
     # The sitemap and the archive are the weakest dates there are. A score that
     # rests on them alone can read Active, but it is not the confidence the
-    # Status field asks for, so Status is left alone.
-    if status == "Active" and winner is not None and not winner.own:
+    # Status field asks for, so Status is left alone. A launch in the last 90
+    # days set the score itself, so the weak date beneath it doesn't matter.
+    if status == "Active" and winner is not None and not winner.own and not fresh_launch:
         status = None
     # A listing whose address now redirects to its shutdown notice gets no
     # Status from the rules, queued or not: a fresh commit says the code moved,

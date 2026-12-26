@@ -47,7 +47,7 @@ from liveliness import set_logger
 set_logger(print)
 ```
 
-To cap the time one project takes, pass `budget_s`: `score_project(project, budget_s=110)` stops the sitemap and Wayback Machine checks, which run last, once that many seconds have passed. Without it, those two checks get 40 seconds between them. Either way the sitemap gets at most 15 seconds, so the archive keeps at least the rest, and each request's timeouts are cut to fit the time left. The limit is close to a hard stop: a request that follows redirects can run over by about one timeout per extra redirect. The site's name lookup, which request timeouts don't cover, gets its own limit before the sitemap is read.
+To cap the time one project takes, pass `budget_s`: `score_project(project, budget_s=110)` stops the sitemap and Wayback Machine checks, which run last, once that many seconds have passed. Those two checks get 40 seconds between them at most, with or without a budget. Either way the sitemap gets at most 15 seconds, so the archive keeps at least the rest, and each request's timeouts are cut to fit the time left. The limit is close to a hard stop: a request that follows redirects can run over by about one timeout per extra redirect. The site's name lookup, which request timeouts don't cover, gets its own limit before the sitemap is read.
 
 `Project` requires only a name. Other fields are used when present, and an empty field never lowers the score. `liveliness/project.py` documents each one.
 
@@ -58,7 +58,7 @@ To cap the time one project takes, pass `budget_s`: `score_project(project, budg
 | `feeds` | RSS or Atom feeds. The scorer also looks for one on the homepage. |
 | `links` | Social and other accounts, as `{"url": ..., "type": ...}`. Accounts linked from the homepage are added. |
 | `types`, `formats` | What kind of thing the project is. A finished piece of work, such as a report or a book, gets N/A instead of a score. |
-| `launch_flag`, `added` | Whether the project recently launched, and when it was added to your directory. |
+| `launch_flag`, `added` | Whether the project recently launched, and its launch date: the date it was due to launch if you have one, or else the date it was added to your directory. |
 
 ## Limits
 
@@ -105,11 +105,11 @@ The resolution rate looks at the 20 most recently updated issues and pull reques
 
 ### Pages
 
-On the homepage, these count as dates the page gives for itself: schema.org `dateModified` and `datePublished`, common date meta tags, `time` elements, and labeled lines such as "Last updated: 20 March 2026" in the directory's main languages. The server's `Last-Modified` header counts only if it is at least two days old, because a page generated on each request reports the request time.
+On the homepage, these count as dates the page gives for itself: schema.org `dateModified` and `datePublished`, common date meta tags, `time` elements, and labeled lines such as "Last updated: 20 March 2026" in the directory's main languages, including Russian, Ukrainian, Chinese, Japanese, Korean and Arabic. The scorer reads compact dates such as "7.DEC.2026", year-first dates such as "2026/12/07" and "2026年12月7日", and Arabic-Indic and full-width digits. The server's `Last-Modified` header counts only if it is at least two days old, because a page generated on each request reports the request time.
 
 A news page counts when it lists at least two different dates. The scorer follows only links on the same site, prefers blog and news pages over events pages, skips links to files, and only considers link text of three words or fewer. The link words cover the directory's main languages, for example noticias, actualités, berita, habari and お知らせ. An unlabeled date of today or yesterday is ignored, because many news templates print the current date in the header.
 
-A footer copyright counts when it names this year or last year.
+A footer copyright counts when it names this year or last year. On a page the browser had to render, the scorer reads the copyright from the `footer` elements the browser painted, and skips map credits such as "Map data ©2026 Google" or "© OpenStreetMap". A copyright in text the browser read past a bot check doesn't count, because the check page prints its own vendor's year.
 
 The scorer looks for a closure notice in the first 3,000 characters of the page text, with wording such as "this project has ended" or "no longer accepting submissions". A closure dated in the future is ignored. Registration, applications, nominations, submissions or voting closing don't count, because active projects close those on a schedule.
 
@@ -149,7 +149,7 @@ When the address points to a section of a site, only entries at or under that ad
 
 The scorer skips the sitemap when a query string picks out the page, such as `project.php?id=12`, because it can't tell which entry is that page. It asks the Wayback Machine about the address with its query. When the homepage redirects, it asks about the page the homepage lands on. For a `#/` or `#!/` route it skips both sources, because the browser builds that page and the archive only sees the shell.
 
-The newest `lastmod` counts like a date the page gives for itself, but only if it is 18 months old or newer. At 18 months it scores 40, and the 5 points for a responding site bring it to 45, the bottom of Likely Active. An older `lastmod` counts for nothing, and the scorer asks the Wayback Machine instead. It also asks the archive when the sitemap's newest date is over a year old, and the higher of the two scores counts. When the sitemap holds both a page date over a year old and a recent publish, the publish counts, because it scores higher, and the page date is still reported as the last activity date.
+The newest `lastmod` counts like a date the page gives for itself, but only if it is 18 months old or newer. Between a year and 18 months old it scores 40, under the 50 a date on the page earns at that age, and the 5 points for a responding site bring it to 45, the bottom of Likely Active. An older `lastmod` counts for nothing, and the scorer asks the Wayback Machine instead. It also asks the archive when the sitemap's newest date is over a year old, and the higher of the two scores counts. When the sitemap holds both a page date over a year old and a recent publish, the publish counts, because it scores higher, and the page date is still reported as the last activity date.
 
 The scorer judges these rules on every entry on the site before it picks out the listing's section, because a regeneration stamps the whole file and a section of a few pages would slip under every threshold. These `lastmod` values don't count:
 
@@ -194,12 +194,12 @@ Each dated signal gets points by age. The best single signal sets the base score
 | 90 days or less | 85 | 70 | 55 | 45 |
 | 180 days or less | 80 | 65 | 50 | 45 |
 | 1 year or less | 70 | 55 | 45 | 45 |
-| 18 months or less | 55 | 40 | 0 | 0 |
+| 18 months or less | 55 | 50 (sitemap 40) | 0 | 0 |
 | 3 years or less | 35 | 25 (not sitemap) | 0 | 0 |
 | 5 years or less | 15 | 10 (not sitemap) | 0 | 0 |
 | Older | 5 | 3 (not sitemap) | 0 | 0 |
 
-A date the page gives for itself scores lower than a commit, because content systems update `dateModified` when a template changes and hand-written "last updated" lines go stale. It scores higher than a social post because it comes from the project's own site. A sitemap `lastmod` is the site giving the same kind of date in another file, so it scores the same, up to 18 months old. A Wayback Machine change within a year scores 45, the same floor as a recent footer copyright, because both show that someone is keeping the page up. An archived GitHub repository counts for at most 15.
+A date the page gives for itself scores lower than a commit, because content systems update `dateModified` when a template changes and hand-written "last updated" lines go stale. It scores higher than a social post because it comes from the project's own site. A sitemap `lastmod` is the site giving the same kind of date in another file, so it scores the same up to a year old, and 40 from there to 18 months, which keeps it under a recent publish or archive change. A Wayback Machine change within a year scores 45, the same floor as a recent footer copyright, because both show that someone is keeping the page up. An archived GitHub repository counts for at most 15.
 
 The scorer then adjusts the base score in this order, keeping it between 0 and 100:
 
@@ -211,11 +211,11 @@ The scorer then adjusts the base score in this order, keeping it between 0 and 1
    - The address no longer exists: minus 50.
    - The site did not respond: minus 50.
 3. **Social reachability.** Any reachable social or other account adds 10 in total.
-4. **Footer copyright.** A copyright line naming this year or last raises the score to at least 45.
-5. **Recent launch.** A project added to your directory in the last nine months with its launch flag set is raised to at least 60. This doesn't apply when the site did not respond or the address is an archive snapshot.
+4. **Recent launch.** A project with its launch flag set and a launch date in the last 90 days scores 100. One with a launch date in the last nine months or the next 90 days, or whose listed page has moved, is raised to at least 60. This doesn't apply when the site did not respond or the address is an archive snapshot.
+5. **Footer copyright.** A copyright line naming this year adds 10, one naming last year adds 5, and either raises the score to at least 45.
 6. **Closure.** A page saying the project has closed caps the score at 10. This step runs last.
 
-The floors at 45 and 60 only raise scores. They never lower a higher one.
+The floors at 45, 60 and 100 only raise scores. They never lower a higher one.
 
 | Score | Activity status |
 | --- | --- |
@@ -232,7 +232,7 @@ When the scorer finds no dates, including in the sitemap and the Wayback Machine
 
 `status` is stricter than `activity_status` and is only set at the ends of the range:
 
-- **Active** at 70 and above, unless the signal that set the score came from the sitemap or the Wayback Machine. Those are too weak to set Status, so it stays empty, even when an older signal of the project's own sits beside them.
+- **Active** at 70 and above, unless the signal that set the score came from the sitemap or the Wayback Machine. Those are too weak to set Status, so it stays empty, even when an older signal of the project's own sits beside them. A launch in the last 90 days scores 100 and sets Active. An older launch in the last nine months with a current footer copyright reaches 70 and sets Active.
 - **Inactive** below 20, and only when the site can't be reached or the page says the project has closed. The scorer checks an unreachable site once more, after five seconds. A moved page never counts as unreachable. A low score on a site that still loads leaves `status` empty, because an old guide or dataset is still usable while it's online.
 - **N/A** for a finished piece of work, such as a report or a book. A project that also has an ongoing type, such as an organization that published a report, is scored normally.
 - Empty otherwise.

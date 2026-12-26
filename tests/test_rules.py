@@ -1581,6 +1581,31 @@ def test_without_a_budget_the_last_resorts_get_forty_seconds(monkeypatch):
     assert before + 35 <= archive_d <= time.monotonic() + 41
 
 
+def test_a_large_budget_still_gives_the_last_resorts_forty_seconds_at_most(monkeypatch):
+    import time
+    from liveliness import core
+    _undated_live_site(monkeypatch, core)
+    got = []
+    monkeypatch.setattr(core, "sitemap_date", lambda u, now, deadline, **k: got.append(deadline))
+    monkeypatch.setattr(core, "wayback_change_date", lambda u, now, deadline, **k: got.append(deadline))
+    core.score_project(Project(name="x", website="https://x.org/"), budget_s=110)
+    assert len(got) == 2
+    # The archive stops at 40 seconds from the start of the last resorts, not 110.
+    assert got[1] <= time.monotonic() + 41
+
+
+def test_a_small_budget_still_cuts_the_last_resorts_short(monkeypatch):
+    import time
+    from liveliness import core
+    _undated_live_site(monkeypatch, core)
+    got = []
+    monkeypatch.setattr(core, "sitemap_date", lambda u, now, deadline, **k: got.append(deadline))
+    monkeypatch.setattr(core, "wayback_change_date", lambda u, now, deadline, **k: got.append(deadline))
+    before = time.monotonic()
+    core.score_project(Project(name="x", website="https://x.org/"), budget_s=5)
+    assert got and all(d <= before + 5.5 for d in got)
+
+
 def test_a_page_alternating_between_two_versions_dates_nothing(monkeypatch):
     from liveliness import core
     now = _now()
@@ -3000,3 +3025,574 @@ def test_the_locale_table_holds_whole_tags():
     from liveliness import core
     assert not any(t.endswith("-") for t in core._CLDR_LOCALES)
     assert {"zh-cn", "uk-ua", "be-by"} <= core._CLDR_LOCALES
+
+
+def test_a_page_date_over_a_year_old_on_a_live_site_stays_likely_active():
+    from datetime import timedelta
+    from liveliness import core
+    now = _now()
+    assert core.page_recency_score(now - timedelta(days=366), now) == 50
+    assert core.page_recency_score(now - timedelta(days=core.STALE_AFTER_DAYS), now) == 50
+    assert core.page_recency_score(now - timedelta(days=core.STALE_AFTER_DAYS + 1), now) == 25
+
+
+def test_a_sitemap_date_over_a_year_old_stays_under_a_recent_publish():
+    from datetime import timedelta
+    from liveliness import core
+    now = _now()
+    old = now - timedelta(days=400)
+    assert core.sitemap_recency_score(old, now) == 40
+    assert core.sitemap_recency_score(old, now) < core.wayback_recency_score(now - timedelta(days=20), now)
+    for days in (30, 150, 300):
+        dt = now - timedelta(days=days)
+        assert core.sitemap_recency_score(dt, now) == core.page_recency_score(dt, now)
+    assert core.sitemap_recency_score(None, now) == 0
+
+
+# ── Footer copyright ──────────────────────────────────────────────────────────
+
+def _shell_rendered_as(monkeypatch, core, text, footer=None):
+    # A shell to a plain fetch, painted by the browser.
+    monkeypatch.setattr(core, "get_page_cached",
+                        lambda u: ("<html><body><div id='app'></div></body></html>", {}))
+    def render(u):
+        core._RENDERED_FOOTER[u] = footer
+        return text
+    monkeypatch.setattr(core, "render_page_text", render)
+    monkeypatch.setattr(core, "sitemap_date", lambda u, now, **k: None)
+    monkeypatch.setattr(core, "wayback_change_date", lambda u, now=None, **k: None)
+
+
+def test_a_copyright_painted_by_the_browser_counts(monkeypatch):
+    from datetime import datetime, timezone
+    from liveliness import core
+    _undated_live_site(monkeypatch, core)
+    year = datetime.now(timezone.utc).year
+    _shell_rendered_as(monkeypatch, core,
+                       "Report potholes on the map. " * 20 + "© %d NodX BC. Todos los derechos reservados." % year,
+                       footer="© %d NodX BC. Todos los derechos reservados." % year)
+    r = core.score_project(Project(name="x", website="https://x.org/"))
+    assert r["score"] == 45
+    assert "footer copyright reads %d" % year in r["breakdown"]
+
+
+def test_a_copyright_in_the_middle_of_rendered_text_is_not_a_footer(monkeypatch):
+    from datetime import datetime, timezone
+    from liveliness import core
+    _undated_live_site(monkeypatch, core)
+    year = datetime.now(timezone.utc).year
+    _shell_rendered_as(monkeypatch, core,
+                       "© %d Photo agency. " % year + "Report potholes on the map. " * 60)
+    assert core.score_project(Project(name="x", website="https://x.org/"))["score"] is None
+
+
+def test_a_fresh_copyright_adds_to_a_dated_score(monkeypatch):
+    from datetime import datetime, timedelta, timezone
+    from liveliness import core
+    _undated_live_site(monkeypatch, core)
+    now = datetime.now(timezone.utc)
+    dated = '<meta property="article:modified_time" content="%s">' % (now - timedelta(days=200)).strftime("%Y-%m-%d")
+    body = "<p>We help cities listen to residents.</p>" * 20
+    plain = "<html><head>%s</head><body>%s</body></html>" % (dated, body)
+    marked = "<html><head>%s</head><body>%s<footer>&copy; %d Example</footer></body></html>" % (dated, body, now.year)
+    monkeypatch.setattr(core, "get_page_cached", lambda u: (plain, {}))
+    without = core.score_project(Project(name="x", website="https://x.org/"))["score"]
+    monkeypatch.setattr(core, "get_page_cached", lambda u: (marked, {}))
+    r = core.score_project(Project(name="x", website="https://x.org/"))
+    assert r["score"] == without + core.COPYRIGHT_FRESH_BONUS
+
+
+def test_a_fresh_copyright_adds_to_the_launch_floor(monkeypatch):
+    from datetime import datetime, timedelta, timezone
+    from liveliness import core
+    _undated_live_site(monkeypatch, core)
+    now = datetime.now(timezone.utc)
+    _shell_rendered_as(monkeypatch, core,
+                       "Report potholes on the map. " * 20 + "© %d NodX BC." % now.year,
+                       footer="© %d NodX BC." % now.year)
+    r = core.score_project(Project(name="x", website="https://x.org/", launch_flag="x",
+                                   added=(now - timedelta(days=120)).date().isoformat()))
+    assert r["score"] == core.RECENT_LAUNCH_SCORE + core.COPYRIGHT_FRESH_BONUS
+
+
+def _launch(monkeypatch, core, days_ago, alive=True):
+    from datetime import datetime, timedelta, timezone
+    _undated_live_site(monkeypatch, core)
+    monkeypatch.setattr(core, "probe_site", lambda u: (alive, False, "ok" if alive else "down"))
+    monkeypatch.setattr(core, "sitemap_date", lambda u, now, **k: None)
+    monkeypatch.setattr(core, "wayback_change_date", lambda u, now=None, **k: None)
+    added = (datetime.now(timezone.utc) - timedelta(days=days_ago)).date().isoformat()
+    return core.score_project(Project(name="x", website="https://x.org/",
+                                      launch_flag="x", added=added))
+
+
+def test_a_launch_in_the_last_90_days_scores_100(monkeypatch):
+    from liveliness import core
+    for days in (0, 30, 90):
+        r = _launch(monkeypatch, core, days)
+        assert r["score"] == 100 and r["activity_status"] == "Active", days
+
+
+def test_a_launch_older_than_90_days_keeps_the_launch_floor(monkeypatch):
+    from liveliness import core
+    for days in (91, 200, 274):
+        assert _launch(monkeypatch, core, days)["score"] == core.RECENT_LAUNCH_SCORE, days
+
+
+def test_a_fresh_launch_does_not_outvote_a_dead_site(monkeypatch):
+    from liveliness import core
+    assert _launch(monkeypatch, core, 10, alive=False)["score"] < core.RECENT_LAUNCH_SCORE
+
+
+def test_a_fresh_launch_needs_the_launch_field(monkeypatch):
+    from datetime import datetime, timezone
+    from liveliness import core
+    now = datetime.now(timezone.utc)
+    assert core.launch_age_days(Project(name="x", added=now.isoformat()), now) is None
+    assert core.launch_age_days(Project(name="x", launch_flag="x", added=now.isoformat()), now) == 0
+
+
+def test_a_map_attribution_is_not_the_site_copyright():
+    from datetime import datetime, timezone
+    from liveliness import core
+    year = datetime.now(timezone.utc).year
+    for mark in ("Map data ©%d Google" % year, "© %d Mapbox © OpenStreetMap" % year,
+                 "Leaflet | © %d Esri" % year, "Imagery ©%d Maxar Technologies" % year):
+        assert core.footer_copyright_year("", rendered_footer="Report potholes. " * 30 + mark) is None, mark
+    assert core.footer_copyright_year(
+        "", rendered_footer="Report potholes. " * 30 + "Map data ©%d Google © %d NodX BC" % (year, year)) == year
+
+
+def test_a_placeholder_footer_in_the_shell_does_not_hide_the_rendered_one():
+    from datetime import datetime, timezone
+    from liveliness import core
+    year = datetime.now(timezone.utc).year
+    shell = "<html><body><div id='app'></div><footer>Loading the site</footer></body></html>"
+    assert core.footer_copyright_year(shell, rendered_footer="Report potholes. " * 30 + "© %d NodX" % year) == year
+
+
+def test_ordinary_words_after_the_owner_keep_the_copyright():
+    from datetime import datetime, timezone
+    from liveliness import core
+    year = datetime.now(timezone.utc).year
+    for foot in ("© %d Acme. Find us here" % year, "© %d Big Apple Civic Lab" % year,
+                 "© %d Built on Google Sites" % year):
+        assert core.footer_copyright_year("<html><body><footer>%s</footer></body></html>" % foot) == year, foot
+
+
+def test_the_rendered_year_wins_over_an_older_one_in_the_shell():
+    from datetime import datetime, timezone
+    from liveliness import core
+    year = datetime.now(timezone.utc).year
+    shell = "<html><body><div id='app'></div><footer>© 2019 Acme</footer></body></html>"
+    assert core.footer_copyright_year(shell, rendered_footer="Report potholes. " * 30 + "© %d Acme" % year) == year
+
+
+def test_a_site_named_like_a_map_provider_keeps_its_html_copyright():
+    from datetime import datetime, timezone
+    from liveliness import core
+    year = datetime.now(timezone.utc).year
+    for foot in ("© %d Here Now Collective" % year, "© %d Microsoft" % year):
+        assert core.footer_copyright_year("<html><body><footer>%s</footer></body></html>" % foot) == year, foot
+
+
+def test_a_map_mark_with_the_owner_before_the_year_is_skipped():
+    from datetime import datetime, timezone
+    from liveliness import core
+    year = datetime.now(timezone.utc).year
+    for mark in ("© Esri %d" % year, "© OpenStreetMap %d" % year):
+        assert core.footer_copyright_year("", rendered_footer="Report potholes. " * 30 + mark) is None, mark
+
+
+def test_a_rendered_site_named_like_a_map_provider_keeps_its_copyright():
+    from datetime import datetime, timezone
+    from liveliness import core
+    year = datetime.now(timezone.utc).year
+    for foot in ("© %d Here Now Collective" % year, "© %d Apple Valley Civic Lab" % year):
+        assert core.footer_copyright_year("", rendered_footer="Report potholes. " * 30 + foot) == year, foot
+    assert core.footer_copyright_year(
+        "", rendered_footer="Report potholes. " * 30 + "© %d OpenStreetMap contributors" % year) is None
+
+
+def test_a_map_credit_followed_by_widget_links_is_skipped():
+    from datetime import datetime, timezone
+    from liveliness import core
+    year = datetime.now(timezone.utc).year
+    for mark in ("© %d Mapbox Terms of use" % year, "© %d TomTom Legal" % year,
+                 "© %d Google Improve this map" % year):
+        assert core.footer_copyright_year("", rendered_footer="Report potholes. " * 30 + mark) is None, mark
+
+
+def test_a_list_letter_c_in_rendered_text_is_not_a_copyright():
+    from liveliness import core
+    text = "Report potholes. " * 40 + "Our goals: (a) open data (b) training (c) 2026 net-zero plan"
+    assert core.footer_copyright_year("", rendered_footer=text) is None
+
+
+def test_a_future_copyright_year_is_not_fresh(monkeypatch):
+    from datetime import datetime, timezone
+    from liveliness import core
+    _undated_live_site(monkeypatch, core)
+    year = datetime.now(timezone.utc).year
+    _shell_rendered_as(monkeypatch, core, "Report potholes on the map. " * 20 + "© %d NodX" % (year + 4),
+                       footer="© %d NodX" % (year + 4))
+    assert core.score_project(Project(name="x", website="https://x.org/"))["score"] is None
+
+
+def test_a_future_range_end_does_not_hide_this_year():
+    from datetime import datetime, timezone
+    from liveliness import core
+    year = datetime.now(timezone.utc).year
+    foot = "<html><body><footer>© %d–%d Acme</footer></body></html>" % (year - 2, year + 3)
+    assert core.footer_copyright_year(foot) == year - 2
+    shell = "<html><body><footer>© 2030</footer></body></html>"
+    assert core.footer_copyright_year(shell, rendered_footer="Report potholes. " * 30 + "© %d Acme" % year) == year
+
+
+def test_a_spanish_map_credit_is_skipped():
+    from datetime import datetime, timezone
+    from liveliness import core
+    year = datetime.now(timezone.utc).year
+    for mark in ("Datos del mapa ©%d Google, INEGI Términos Informar un error" % year,
+                 "Données cartographiques ©%d Google Conditions" % year):
+        assert core.footer_copyright_year("", rendered_footer="Report potholes. " * 30 + mark) is None, mark
+
+
+def test_an_image_credit_before_the_site_copyright_keeps_it():
+    from datetime import datetime, timezone
+    from liveliness import core
+    year = datetime.now(timezone.utc).year
+    for foot in ("Bilder: Pixabay | © %d Verein Offene Stadt" % year,
+                 "Imágenes de Unsplash © %d Ciudad Abierta" % year):
+        assert core.footer_copyright_year("", rendered_footer="Report potholes. " * 30 + foot) == year, foot
+
+
+def test_text_read_past_a_bot_wall_earns_no_copyright(monkeypatch):
+    from datetime import datetime, timezone
+    from liveliness import core
+    _undated_live_site(monkeypatch, core)
+    year = datetime.now(timezone.utc).year
+    monkeypatch.setattr(core, "probe_site", lambda u: (None, False, "blocked"))
+    monkeypatch.setattr(core, "get_page_cached", lambda u: (None, {}))
+    monkeypatch.setattr(core, "render_page_text",
+                        lambda u: "Please wait while we check your request. " * 8 + "© %d Imperva Inc." % year)
+    monkeypatch.setattr(core, "sitemap_date", lambda u, now, **k: None)
+    monkeypatch.setattr(core, "wayback_change_date", lambda u, now=None, **k: None)
+    r = core.score_project(Project(name="x", website="https://x.org/"))
+    assert "footer copyright" not in r["breakdown"]
+
+
+def test_map_data_in_the_site_prose_keeps_the_copyright():
+    from datetime import datetime, timezone
+    from liveliness import core
+    year = datetime.now(timezone.utc).year
+    text = "Report potholes. " * 30 + "Download open map data for your city. © %d OpenCity" % year
+    assert core.footer_copyright_year("", rendered_footer=text) == year
+
+
+def test_an_esri_credit_with_other_providers_is_skipped():
+    from datetime import datetime, timezone
+    from liveliness import core
+    year = datetime.now(timezone.utc).year
+    text = "Report potholes. " * 30 + "© %d Esri, HERE, Garmin, USGS, NOAA" % year
+    assert core.footer_copyright_year("", rendered_footer=text) is None
+
+
+def test_a_wall_the_shell_renders_into_earns_no_copyright(monkeypatch):
+    from datetime import datetime, timezone
+    from liveliness import core
+    _undated_live_site(monkeypatch, core)
+    year = datetime.now(timezone.utc).year
+    _shell_rendered_as(monkeypatch, core,
+                       "Checking your browser before accessing the site. " * 6 + "© %d Imperva Inc." % year,
+                       footer="© %d Imperva Inc." % year)
+    r = core.score_project(Project(name="x", website="https://x.org/"))
+    assert "footer copyright" not in (r["breakdown"] or "")
+
+
+def test_a_short_page_footer_followed_by_links_counts():
+    from datetime import datetime, timezone
+    from liveliness import core
+    year = datetime.now(timezone.utc).year
+    t = ("Reporta baches en el mapa. " * 5 + "© %d NodX BC. Todos los derechos reservados. Aviso de "
+         "privacidad · Términos y condiciones · Contacto · Facebook · Instagram · X" % year)
+    assert core.footer_copyright_year("", rendered_footer=t) == year
+
+
+def test_org_names_that_start_like_a_map_credit_keep_their_copyright():
+    from datetime import datetime, timezone
+    from liveliness import core
+    year = datetime.now(timezone.utc).year
+    for foot in ("© %d Apple Legal Aid Society" % year, "© %d Google, Acme Civic Foundation" % year,
+                 "© %d Here, there and everywhere" % year):
+        assert core.footer_copyright_year("", rendered_footer="Report potholes. " * 30 + foot) == year, foot
+
+
+def test_a_long_run_of_map_links_is_still_a_map_credit():
+    from datetime import datetime, timezone
+    from liveliness import core
+    year = datetime.now(timezone.utc).year
+    mark = "©%d Google Keyboard shortcuts Terms of use Report a map error Privacy" % year
+    assert core.footer_copyright_year("", rendered_footer="Report potholes. " * 30 + mark) is None
+
+
+def test_a_range_ending_next_year_reads_as_this_year():
+    from datetime import datetime, timezone
+    from liveliness import core
+    year = datetime.now(timezone.utc).year
+    foot = "<html><body><footer>© 2018–%d Acme</footer></body></html>" % (year + 1)
+    assert core.footer_copyright_year(foot) == year
+    assert core.footer_copyright_year("<html><body><footer>© %d</footer></body></html>" % (year + 4)) is None
+
+
+def test_a_map_credit_followed_by_more_footer_text_is_skipped():
+    from datetime import datetime, timezone
+    from liveliness import core
+    year = datetime.now(timezone.utc).year
+    for mark in ("©%d Google Terms Report a map error Accessibility Statement Contact Us" % year,
+                 "© %d Mapbox Terms of use About us Contact" % year):
+        assert core.footer_copyright_year("", rendered_footer="Report potholes. " * 30 + mark) is None, mark
+
+
+def test_a_rendered_page_without_a_footer_element_earns_no_copyright(monkeypatch):
+    from datetime import datetime, timezone
+    from liveliness import core
+    _undated_live_site(monkeypatch, core)
+    year = datetime.now(timezone.utc).year
+    _shell_rendered_as(monkeypatch, core,
+                       "Report potholes on the map. " * 20 + "Imagery ©%d TerraMetrics" % year)
+    assert core.score_project(Project(name="x", website="https://x.org/"))["score"] is None
+
+
+def test_the_rendered_footer_is_read_from_its_own_element():
+    # Live check of what render_page_text stores, against a page built here.
+    import pytest
+    from liveliness import core
+    if core._get_browser() is None:
+        pytest.skip("no browser")
+    from datetime import datetime, timezone
+    year = datetime.now(timezone.utc).year
+    html = ("<html><body><div id=app></div><script>document.getElementById('app').innerHTML="
+            "'<p>' + 'Report potholes. '.repeat(30) + '</p><footer>© %d NodX</footer>"
+            "<div>Imagery ©%d TerraMetrics</div>'</script></body></html>" % (year, year))
+    url = "data:text/html;charset=utf-8," + html
+    core._RENDERED_FOOTER.clear()
+    core.render_page_text(url)
+    assert core._RENDERED_FOOTER.get(url) == "© %d NodX" % year
+
+
+def test_only_the_page_footer_is_read_after_rendering():
+    import pytest
+    from liveliness import core
+    if core._get_browser() is None:
+        pytest.skip("no browser")
+    from datetime import datetime, timezone
+    year = datetime.now(timezone.utc).year
+    cards = "".join("<article><p>Post</p><footer>Posted by someone · 3 comments and more words here "
+                    "to fill the card footer out</footer></article>" for _ in range(12))
+    html = ("<html><body><div id=app></div><script>document.getElementById('app').innerHTML="
+            "'%s<blockquote><footer>© %d Reuters</footer></blockquote>"
+            "<div role=contentinfo><footer>© %d Acme</footer></div>'</script></body></html>"
+            % (cards, year, year))
+    url = "data:text/html;charset=utf-8," + html
+    core._RENDERED_FOOTER.clear()
+    core.render_page_text(url)
+    assert core._RENDERED_FOOTER.get(url) == "© %d Acme" % year
+
+
+def test_a_short_org_name_after_a_provider_word_keeps_its_copyright():
+    from datetime import datetime, timezone
+    from liveliness import core
+    year = datetime.now(timezone.utc).year
+    for foot in ("© %d Here, NYC" % year, "© %d Apple, ABC" % year):
+        assert core.footer_copyright_year("", rendered_footer=foot) == year, foot
+
+
+def test_a_long_footer_keeps_its_last_line_and_a_dialog_footer_is_skipped():
+    import pytest
+    from liveliness import core
+    if core._get_browser() is None:
+        pytest.skip("no browser")
+    from datetime import datetime, timezone
+    year = datetime.now(timezone.utc).year
+    links = " ".join("Link%d" % i for i in range(300))
+    html = ("<html><body><div id=app></div><script>document.getElementById('app').innerHTML="
+            "'<p>Report potholes.</p><footer>%s © %d Acme</footer>"
+            "<div role=dialog><footer><button>Accept</button></footer></div>'</script></body></html>"
+            % (links, year))
+    url = "data:text/html;charset=utf-8," + html
+    core._RENDERED_FOOTER.clear()
+    core.render_page_text(url)
+    assert core._RENDERED_FOOTER.get(url).endswith("© %d Acme" % year)
+
+
+def test_hidden_and_widget_footers_do_not_hide_the_site_footer():
+    import pytest
+    from liveliness import core
+    if core._get_browser() is None:
+        pytest.skip("no browser")
+    from datetime import datetime, timezone
+    year = datetime.now(timezone.utc).year
+    html = ("<html><body><div id=app></div><script>document.getElementById('app').innerHTML="
+            "'<p>Report potholes.</p><footer>© %d Acme</footer>"
+            "<footer style=display:none>Mobile footer</footer>"
+            "<div class=cc-window><footer><button>Accept</button></footer></div>'</script></body></html>"
+            % year)
+    url = "data:text/html;charset=utf-8," + html
+    core._RENDERED_FOOTER.clear()
+    core.render_page_text(url)
+    assert "© %d Acme" % year in core._RENDERED_FOOTER.get(url)
+
+
+def test_a_site_named_with_an_ambiguous_provider_word_keeps_its_copyright():
+    # A site's own footer names a provider word as its owner far more often than
+    # it carries a map's credit, so those words need map wording to be skipped.
+    from datetime import datetime, timezone
+    from liveliness import core
+    year = datetime.now(timezone.utc).year
+    for foot in ("© %d Here · Privacy · Legal" % year, "© %d Apple" % year,
+                 "© %d Google" % year, "© Microsoft %d" % year):
+        assert core.footer_copyright_year("", rendered_footer=foot) == year, foot
+    assert core.footer_copyright_year("", rendered_footer="© %d Google Report a map error" % year) is None
+
+
+def test_a_hidden_footer_full_of_links_does_not_push_out_the_copyright():
+    import pytest
+    from liveliness import core
+    if core._get_browser() is None:
+        pytest.skip("no browser")
+    from datetime import datetime, timezone
+    year = datetime.now(timezone.utc).year
+    links = " ".join("Link%d" % i for i in range(300))
+    html = ("<html><body><div id=app></div><script>document.getElementById('app').innerHTML="
+            "'<p>Report potholes.</p><footer>© %d Acme</footer>"
+            "<footer style=display:none>%s</footer>'</script></body></html>" % (year, links))
+    url = "data:text/html;charset=utf-8," + html
+    core._RENDERED_FOOTER.clear()
+    core.render_page_text(url)
+    assert core._RENDERED_FOOTER.get(url) == "© %d Acme" % year
+
+
+def test_a_vendor_page_footer_in_a_shell_earns_no_copyright(monkeypatch):
+    from datetime import datetime, timezone
+    from liveliness import core
+    _undated_live_site(monkeypatch, core)
+    year = datetime.now(timezone.utc).year
+    _shell_rendered_as(monkeypatch, core, "Welcome to our application. " * 20,
+                       footer="Please complete the security check to access. © %d Vendor Inc." % year)
+    r = core.score_project(Project(name="x", website="https://x.org/"))
+    assert "footer copyright" not in (r["breakdown"] or "")
+
+
+def test_last_years_copyright_adds_half_of_this_years(monkeypatch):
+    from datetime import datetime, timedelta, timezone
+    from liveliness import core
+    _undated_live_site(monkeypatch, core)
+    now = datetime.now(timezone.utc)
+    dated = '<meta property="article:modified_time" content="%s">' % (now - timedelta(days=200)).strftime("%Y-%m-%d")
+    body = "<p>We help cities listen to residents.</p>" * 20
+    plain = "<html><head>%s</head><body>%s</body></html>" % (dated, body)
+    marked = "<html><head>%s</head><body>%s<footer>&copy; %d Example</footer></body></html>" % (dated, body, now.year - 1)
+    monkeypatch.setattr(core, "get_page_cached", lambda u: (plain, {}))
+    without = core.score_project(Project(name="x", website="https://x.org/"))["score"]
+    monkeypatch.setattr(core, "get_page_cached", lambda u: (marked, {}))
+    r = core.score_project(Project(name="x", website="https://x.org/"))
+    assert core.COPYRIGHT_LAST_YEAR_BONUS == 5
+    assert r["score"] == without + core.COPYRIGHT_LAST_YEAR_BONUS
+    assert "reads %d" % (now.year - 1) in r["breakdown"] and "(+5)" in r["breakdown"]
+
+
+def test_a_launch_date_still_to_come_keeps_the_lower_floor(monkeypatch):
+    from liveliness import core
+    from datetime import datetime, timedelta, timezone
+    assert _launch(monkeypatch, core, -30)["score"] == core.RECENT_LAUNCH_SCORE
+    now = datetime.now(timezone.utc)
+    for ahead, want in ((timedelta(minutes=5), 100), (timedelta(hours=3), 60)):
+        p = Project(name="x", launch_flag="x", added=(now + ahead).isoformat())
+        assert (core.launch_age_days(p, now) >= 0) == (want == 100), ahead
+
+
+def test_a_fresh_launch_behind_a_bot_check_scores_100(monkeypatch):
+    from datetime import datetime, timezone
+    from liveliness import core
+    _launch(monkeypatch, core, 0)
+    monkeypatch.setattr(core, "probe_site", lambda u: (None, False, "blocked"))
+    monkeypatch.setattr(core, "render_page_text", lambda u: None)
+    r = core.score_project(Project(name="x", website="https://x.org/", launch_flag="x",
+                                   added=datetime.now(timezone.utc).date().isoformat()))
+    assert r["score"] == 100
+
+
+def test_a_fresh_launch_behind_a_stale_link_keeps_the_lower_floor(monkeypatch):
+    from liveliness import core
+    from datetime import datetime, timedelta, timezone
+    _launch(monkeypatch, core, 0)
+    monkeypatch.setattr(core, "probe_site", lambda u: (None, False, "relink"))
+    old = datetime.now(timezone.utc) - timedelta(days=700)
+    monkeypatch.setattr(core, "latest_blog_date", lambda *a: old)
+    r = core.score_project(Project(name="x", website="https://x.org/", launch_flag="x",
+                                   added=datetime.now(timezone.utc).date().isoformat()))
+    assert r["score"] == core.RECENT_LAUNCH_SCORE
+
+
+def test_a_fresh_launch_sets_status_over_a_sitemap_date(monkeypatch):
+    from datetime import datetime, timedelta, timezone
+    from liveliness import core
+    _launch(monkeypatch, core, 0)
+    when = datetime.now(timezone.utc) - timedelta(days=200)
+    monkeypatch.setattr(core, "sitemap_date", lambda u, now, **k: core.SitemapFind(when, "https://x.org/sitemap.xml"))
+    r = core.score_project(Project(name="x", website="https://x.org/", launch_flag="x",
+                                   added=datetime.now(timezone.utc).date().isoformat()))
+    assert r["score"] == 100 and r["status"] == "Active"
+
+
+def test_a_fresh_launch_sets_status_when_a_sitemap_date_already_scored_100(monkeypatch):
+    from datetime import datetime, timedelta, timezone
+    from liveliness import core
+    _launch(monkeypatch, core, 0)
+    when = datetime.now(timezone.utc) - timedelta(days=1)
+    monkeypatch.setattr(core, "sitemap_date", lambda u, now, **k: core.SitemapFind(when, "https://x.org/sitemap.xml"))
+    r = core.score_project(Project(name="x", website="https://x.org/", launch_flag="x",
+                                   added=datetime.now(timezone.utc).date().isoformat()))
+    assert r["score"] == 100 and r["status"] == "Active"
+
+
+def test_a_fresh_launch_whose_site_timed_out_scores_100(monkeypatch):
+    from datetime import datetime, timedelta, timezone
+    from liveliness import core
+    _launch(monkeypatch, core, 0)
+    monkeypatch.setattr(core, "probe_site", lambda u: (None, False, "unknown"))
+    old = datetime.now(timezone.utc) - timedelta(days=700)
+    monkeypatch.setattr(core, "latest_blog_date", lambda *a: old)
+    r = core.score_project(Project(name="x", website="https://x.org/", launch_flag="x",
+                                   added=datetime.now(timezone.utc).date().isoformat()))
+    assert r["score"] == 100
+
+
+def test_a_launch_planned_far_ahead_is_not_a_launch():
+    from datetime import datetime, timedelta, timezone
+    from liveliness import core
+    now = datetime.now(timezone.utc)
+    far  = Project(name="x", launch_flag="x", added=(now + timedelta(days=200)).isoformat())
+    near = Project(name="x", launch_flag="x", added=(now + timedelta(days=30)).isoformat())
+    assert not core.recently_launched(far, now) and core.recently_launched(near, now)
+
+
+def test_a_launch_behind_a_bot_check_keeps_a_score_past_90_days(monkeypatch):
+    from datetime import datetime, timedelta, timezone
+    from liveliness import core
+    _launch(monkeypatch, core, 0)
+    monkeypatch.setattr(core, "probe_site", lambda u: (None, False, "blocked"))
+    monkeypatch.setattr(core, "render_page_text", lambda u: None)
+    added = (datetime.now(timezone.utc) - timedelta(days=91)).date().isoformat()
+    r = core.score_project(Project(name="x", website="https://x.org/", launch_flag="x", added=added))
+    assert r["score"] == core.RECENT_LAUNCH_SCORE
+
+
+def test_a_fresh_launch_with_no_website_scores_100(monkeypatch):
+    from datetime import datetime, timezone
+    from liveliness import core
+    _launch(monkeypatch, core, 0)
+    r = core.score_project(Project(name="x", launch_flag="x",
+                                   added=datetime.now(timezone.utc).date().isoformat()))
+    assert r["score"] == 100
