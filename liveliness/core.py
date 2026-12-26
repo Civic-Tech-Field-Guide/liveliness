@@ -37,7 +37,7 @@ from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 from typing import NamedTuple
 from html.parser import HTMLParser as _HTMLParser
-from urllib.parse import urljoin, parse_qs, parse_qsl, urlencode, urlparse, unquote
+from urllib.parse import urljoin, parse_qs, parse_qsl, urlencode, urlparse, urlsplit, unquote
 
 import requests
 import tldextract
@@ -547,7 +547,9 @@ def _notice_address(url):
     """
     if not url:
         return url
-    p = urlparse(url)
+    # urlsplit leaves a last segment's ;parameter in the path, where the
+    # filter below keeps one that names the page and drops ;key=value.
+    p = urlsplit(url)
     # The query's pairs are filtered as they stand, never decoded and encoded
     # again (RFC 3986 section 6.2.2): a server may treat %20 and + or a bare
     # key and key= differently, and the address has to keep reaching the page.
@@ -572,7 +574,7 @@ def _notice_address(url):
     path = re.sub(r";[A-Za-z_][\w.-]*=[^/;]*", "", p.path)
     # A user name or password before the host is never published.
     netloc = p.netloc.rsplit("@", 1)[-1]
-    return p._replace(netloc=netloc, path=path, params="", query=separator.join(pairs),
+    return p._replace(netloc=netloc, path=path, query=separator.join(pairs),
                       fragment="").geturl()
 
 
@@ -757,8 +759,12 @@ def sunset_landing(url, final, name=None):
             # is widget, and to-do stays todo.
             # The leading date the pattern took off goes back on too, for a
             # name that starts with a number (2090-agenda).
+            # The listed side reads its date with _strip_date, which keeps a
+            # number that is part of the name (2024-30-under-30 keeps its 30),
+            # so the notice's slug is read the same way too.
             with_date = m.string[:m.end("rest")]
-            return any(_compact(x, f) in products for x in (rest, trimmed, with_date)
+            return any(_compact(x, f) in products
+                       for x in (rest, trimmed, with_date, _strip_date(with_date))
                        for f in (True, False))
         m = next((m for m in (_SUNSET_AT_END.match(seg), _SUNSET_AT_START.match(seg))
                   if m and rest_names_product(m)), None)

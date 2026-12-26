@@ -2998,6 +2998,12 @@ def test_a_notice_address_keeps_a_page_naming_query():
     assert core._notice_address("https://x.org/?p=1;lang=en") == "https://x.org/?p=1;lang=en"
     assert core._notice_address("https://x.org/n/;jsessionid=abc?p=1") == "https://x.org/n/?p=1"
     assert core._notice_address("https://x.org/a;jsessionid=x/b/?p=1") == "https://x.org/a/b/?p=1"
+
+
+def test_a_notice_address_keeps_a_last_segment_parameter_that_names_the_page():
+    from liveliness import core
+    assert core._notice_address("https://x.org/news/widget;sunset") == "https://x.org/news/widget;sunset"
+    assert core._notice_address("https://x.org/news/widget;jsessionid=abc") == "https://x.org/news/widget"
     assert core._notice_address("https://u:pw@x.org/n?p=1") == "https://x.org/n?p=1"
     assert core._notice_address("https://x.org/?P=101") == "https://x.org/"
     assert core._notice_address("https://x.org/news/widget;sunset-notice/") == "https://x.org/news/widget;sunset-notice/"
@@ -3596,3 +3602,10 @@ def test_a_fresh_launch_with_no_website_scores_100(monkeypatch):
     r = core.score_project(Project(name="x", launch_flag="x",
                                    added=datetime.now(timezone.utc).date().isoformat()))
     assert r["score"] == 100
+
+
+def test_a_dated_listing_matches_its_own_notice_slug_word_for_word():
+    from liveliness import core
+    assert core.sunset_landing("https://x.org/2024-30-under-30",
+                               "https://x.org/news/2024-30-under-30-sunset/")
+    assert core.sunset_landing("https://x.org/2024-widget", "https://x.org/news/2024-widget-sunset/")
