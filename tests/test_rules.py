@@ -3663,3 +3663,8 @@ def test_a_generic_subpage_with_an_article_walks_up_to_the_product():
 def test_an_items_year_folder_anywhere_above_its_notice_counts():
     from liveliness import core
     assert core.sunset_landing("https://x.org/2024-report", "https://x.org/2024/2023/report-sunset/")
+
+
+def test_a_regional_homepage_above_a_subject_shutdown_is_no_section():
+    from liveliness import core
+    assert not core.sunset_landing("https://x.org/map", "https://x.org/en-asia/map-shutdown/")

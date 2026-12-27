@@ -588,6 +588,11 @@ def _notice_address(url):
                       fragment="").geturl()
 
 
+def _is_locale_root_segment(seg):
+    """A landed path segment that is a language root (/en/, /en-asia/), not a section."""
+    return _is_locale_segment(seg) or _is_language_root("/" + seg)
+
+
 def sunset_landing(url, final, name=None):
     """
     The landed path when the listed page now redirects to a different page
@@ -772,7 +777,7 @@ def sunset_landing(url, final, name=None):
             # A subject word before "shutdown" is the page's topic, unless it
             # is the listed product's own name and the page sits under a
             # section such as /news/ (/map sent to /news/map-shutdown/).
-            under_section = any(x and not _is_locale_segment(x) for x in segs[:i])
+            under_section = any(x and not _is_locale_root_segment(x) for x in segs[:i])
             if _compact(rest) in _SHUTDOWN_SUBJECTS and _SHUTDOWN_WORD.search(seg) \
                     and not (_compact(rest) == path_product and under_section):
                 return False
@@ -797,9 +802,9 @@ def sunset_landing(url, final, name=None):
         # A downtime word anywhere in the path outside the product's name marks
         # an outage (/maintenance/widget-shutdown/). A section such as
         # /planned-giving/ blocks a real notice too, a miss accepted for it.
-        around = "/".join([x for x in segs[:i] if not _is_locale_segment(x)]
+        around = "/".join([x for x in segs[:i] if not _is_locale_root_segment(x)]
                           + [seg.replace(m.group("rest"), "")]
-                          + [x for x in segs[i + 1:] if not _is_locale_segment(x)])
+                          + [x for x in segs[i + 1:] if not _is_locale_root_segment(x)])
         # _DOWNTIME covers a funding lapse too (/lapse-in-appropriations/).
         if _DOWNTIME.search(around) or _GOV_SHUTDOWN.search(seg):
             continue
