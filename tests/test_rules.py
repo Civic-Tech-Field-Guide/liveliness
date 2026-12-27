@@ -3625,3 +3625,41 @@ def test_a_school_year_item_matches_a_notice_from_its_second_year():
     assert core.sunset_landing("https://x.org/2024-25-report",
                                "https://x.org/news/2025-03-report-sunset/")
     assert not core.sunset_landing("https://x.org/2024-25-report", "https://x.org/2023/report-sunset/")
+
+
+def test_a_product_sites_own_section_page_matches_another_organizations_notice():
+    from liveliness import core
+    for path in ("/news/", "/blog/", "/projects/", "/en/tools/", "/en/news/"):
+        assert core.sunset_landing("https://widget.org" + path,
+                                   "https://foundation.org/news/widget-sunset/"), path
+    # The organization's own section page and its own notice stay apart.
+    assert not core.sunset_landing("https://bigorg.org/news/", "https://bigorg.org/news/bigorg-sunset/")
+
+
+def test_regional_homepages_stay_language_roots():
+    from liveliness import core
+    for path in ("/en-asia/", "/ar-gcc/", "/es-lat/", "/en-apj/", "/en-eur/", "/en-sea/",
+                 "/es-lam/", "/en-gcc/"):
+        assert core._path_prefix("https://x.com" + path) == "", path
+
+
+def test_a_recurring_item_cancelled_the_year_before_still_matches():
+    from liveliness import core
+    assert core.sunset_landing("https://x.org/2024-conference",
+                               "https://x.org/2023/11/2024-conference-discontinued/")
+    # A product's notice filed before the product's year stays out.
+    assert not core.sunset_landing("https://x.org/2024-widget",
+                                   "https://x.org/2023/05/2024-widget-sunset/")
+
+
+def test_a_generic_subpage_with_an_article_walks_up_to_the_product():
+    from liveliness import core
+    for sub in ("the-team", "the-project"):
+        assert core.sunset_landing("https://x.org/widget/%s/" % sub,
+                                   "https://x.org/news/widget-sunset/"), sub
+    assert core.sunset_landing("https://x.org/a-team/", "https://x.org/news/a-team-sunset/")
+
+
+def test_an_items_year_folder_anywhere_above_its_notice_counts():
+    from liveliness import core
+    assert core.sunset_landing("https://x.org/2024-report", "https://x.org/2024/2023/report-sunset/")

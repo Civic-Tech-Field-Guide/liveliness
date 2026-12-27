@@ -305,6 +305,16 @@ def _is_year(text):
     return text.isdigit() and 1990 <= int(text) <= datetime.now().year + 1
 
 
+def _is_recurring(seg):
+    """True when a slug's last word, singular or plural, names something that
+    comes out every year (2024-report, 2024-impact-reports)."""
+    words = [w for w in re.split(r"[^a-z0-9]+", _WEB_EXT.sub("", _strip_date(seg).lower())) if w]
+    last = words[-1] if words else ""
+    return (last in _RECURRING or (last.endswith("s") and last[:-1] in _RECURRING)
+            or (last.endswith("es") and last[:-2] in _RECURRING)
+            or (last.endswith("ies") and last[:-3] + "y" in _RECURRING))
+
+
 def _strip_date(seg):
     """A leading date taken off a slug (2024-widget), but not a number in a name (2090-agenda)."""
     m = _DATE_PREFIX.match(seg)
@@ -643,7 +653,12 @@ def sunset_landing(url, final, name=None):
         # "our" in front of a section word is still the section (our-tools);
         # "a" or "the" makes a name (a-team).
         ours = re.match(r"our[-_]", seg, re.I) and (p in _GENERIC_PRODUCTS or p in _SECTIONS)
-        if not usable(p) and not ours and usable(whole):
+        # A generic page behind an article (/widget/the-team/) is still the
+        # generic page when a product sits above it; only a top segment
+        # (/a-team/) is a name.
+        above = any(usable(_compact(_strip_date(unquote(x)))) for x in named[:idx])
+        if not usable(p) and not ours and usable(whole) \
+                and not (p in _GENERIC_PRODUCTS and above):
             p = whole          # a name made of filler words: to-do
         if usable(p):
             products.update({p, whole} if usable(whole) else {p})
@@ -655,8 +670,14 @@ def sunset_landing(url, final, name=None):
         if p not in _GENERIC_PRODUCTS and not skipping_to_product and not seg.isdigit():
             break      # a number (/2024/, a page) is skipped like a generic page
     # A front page, alone, in one language, or its about page (/en/about/).
+    # A section page (/news/, /blog/) counts too when the notice is another
+    # organization's: a retired product's own news page sent to its parent's
+    # notice. On the same site it is the organization's section, not the
+    # product.
+    other_org = _registrable(urlparse(final).hostname) != _registrable(urlparse(url).hostname)
     front_page = all(_is_locale_segment(seg)
-                     or (_compact(seg) in _GENERIC_PRODUCTS and _compact(seg) not in _SECTIONS)
+                     or (_compact(seg) in _GENERIC_PRODUCTS
+                         and (other_org or _compact(seg) not in _SECTIONS))
                      for seg in named)
     if not products and front_page:
         # A listed front page, alone or in one language (/en/):
@@ -731,23 +752,22 @@ def sunset_landing(url, final, name=None):
             # and a /YYYY/ or /YYYY/MM/(DD/) permalink above it.
             # A /YYYY/MM/ permalink is when the notice came out, which can be
             # later than the item's year but never earlier.
-            for x in segs[max(0, i - 3):i]:
-                if re.fullmatch(r"\d{4}", x) and _is_year(x) and listed_year:
-                    if int(x) < int(listed_year.group(1)):
-                        return False   # published before the item existed
-                    if x in listed_years and not slug_names_year:
-                        landed_years.append(x)
+            folders = [x for x in segs[max(0, i - 3):i]
+                       if re.fullmatch(r"\d{4}", x) and _is_year(x)] if listed_year else []
+            if any(x in listed_years for x in folders):
+                if not slug_names_year:
+                    landed_years.extend(x for x in folders if x in listed_years)
+            elif any(int(x) < int(listed_year.group(1)) for x in folders):
+                # Published before the item existed, unless the item comes
+                # round every year and the notice names it: a 2024 conference
+                # can be called off in 2023.
+                if not (slug_names_year and _is_recurring(product_seg)):
+                    return False
             if listed_year and landed_years and not listed_years & set(landed_years):
                 return False
             # An undated notice fits a dated listing unless the rest of its
             # name is something that comes out every year (2024-report, 2024-impact-report).
-            rest_words = [w for w in re.split(r"[^a-z0-9]+",
-                                              _WEB_EXT.sub("", _strip_date(product_seg).lower())) if w]
-            last = rest_words[-1] if rest_words else ""
-            if listed_year and not landed_years and (
-                    last in _RECURRING or (last.endswith("s") and last[:-1] in _RECURRING)
-                    or (last.endswith("es") and last[:-2] in _RECURRING)
-                    or (last.endswith("ies") and last[:-3] + "y" in _RECURRING)):
+            if listed_year and not landed_years and _is_recurring(product_seg):
                 return False
             # A subject word before "shutdown" is the page's topic, unless it
             # is the listed product's own name and the page sits under a
@@ -3034,10 +3054,21 @@ tk tl tn to tr ts tt tw ty ug uk ur uz ve vi vo wa cy wo fy xh yi yo za zu
 """.split())
 
 
+# A language code with any short tail (/en-asia, /ar-gcc): sites name their
+# regional homepages with market codes no registry lists.
+_LANGUAGE_ROOT = re.compile(r"^/([a-z]{2})(?:[-_][a-z]{2,4})?$", re.I)
+
+
 def _is_language_root(path):
-    """A path that is one BCP 47 locale segment and nothing else: /en, /pt-br."""
+    """
+    A path that is one locale segment and nothing else: /en, /pt-br, /es-419,
+    or a language with a regional market code (/en-asia).
+    """
     m = re.fullmatch(r"/([^/]+)", path or "")
-    return bool(m) and _is_locale_segment(m.group(1))
+    if m and _is_locale_segment(m.group(1)):
+        return True
+    m = _LANGUAGE_ROOT.match(path or "")
+    return bool(m) and m.group(1).lower() in _LANGUAGE_CODES
 
 
 def _path_prefix(url):
