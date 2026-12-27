@@ -588,11 +588,6 @@ def _notice_address(url):
                       fragment="").geturl()
 
 
-def _is_locale_root_segment(seg):
-    """A landed path segment that is a language root (/en/, /en-asia/), not a section."""
-    return _is_locale_segment(seg) or _is_language_root("/" + seg)
-
-
 def sunset_landing(url, final, name=None):
     """
     The landed path when the listed page now redirects to a different page
@@ -757,11 +752,16 @@ def sunset_landing(url, final, name=None):
             # and a /YYYY/ or /YYYY/MM/(DD/) permalink above it.
             # A /YYYY/MM/ permalink is when the notice came out, which can be
             # later than the item's year but never earlier.
-            folders = [x for x in segs[max(0, i - 3):i]
+            folders = [x for x in segs[:i]
                        if re.fullmatch(r"\d{4}", x) and _is_year(x)] if listed_year else []
             if any(x in listed_years for x in folders):
                 if not slug_names_year:
                     landed_years.extend(x for x in folders if x in listed_years)
+            elif any(int(x) > max(int(y) for y in listed_years) for x in folders):
+                # Filed after the item's year: a series ended after its last
+                # edition (/2025/report-sunset/ for the 2024 report).
+                if not slug_names_year:
+                    landed_years.append(listed_year.group(1))
             elif any(int(x) < int(listed_year.group(1)) for x in folders):
                 # Published before the item existed, unless the item comes
                 # round every year and the notice names it: a 2024 conference
@@ -777,7 +777,7 @@ def sunset_landing(url, final, name=None):
             # A subject word before "shutdown" is the page's topic, unless it
             # is the listed product's own name and the page sits under a
             # section such as /news/ (/map sent to /news/map-shutdown/).
-            under_section = any(x and not _is_locale_root_segment(x) for x in segs[:i])
+            under_section = any(x and not _is_language_root("/" + x) for x in segs[:i])
             if _compact(rest) in _SHUTDOWN_SUBJECTS and _SHUTDOWN_WORD.search(seg) \
                     and not (_compact(rest) == path_product and under_section):
                 return False
@@ -802,9 +802,9 @@ def sunset_landing(url, final, name=None):
         # A downtime word anywhere in the path outside the product's name marks
         # an outage (/maintenance/widget-shutdown/). A section such as
         # /planned-giving/ blocks a real notice too, a miss accepted for it.
-        around = "/".join([x for x in segs[:i] if not _is_locale_root_segment(x)]
+        around = "/".join([x for x in segs[:i] if not _is_language_root("/" + x)]
                           + [seg.replace(m.group("rest"), "")]
-                          + [x for x in segs[i + 1:] if not _is_locale_root_segment(x)])
+                          + [x for x in segs[i + 1:] if not _is_language_root("/" + x)])
         # _DOWNTIME covers a funding lapse too (/lapse-in-appropriations/).
         if _DOWNTIME.search(around) or _GOV_SHUTDOWN.search(seg):
             continue

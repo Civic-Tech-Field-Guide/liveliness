@@ -3668,3 +3668,17 @@ def test_an_items_year_folder_anywhere_above_its_notice_counts():
 def test_a_regional_homepage_above_a_subject_shutdown_is_no_section():
     from liveliness import core
     assert not core.sunset_landing("https://x.org/map", "https://x.org/en-asia/map-shutdown/")
+
+
+def test_a_year_folder_deep_above_the_notice_counts():
+    from liveliness import core
+    assert core.sunset_landing("https://x.org/2024-report/",
+                               "https://x.org/2024/05/01/news/report-sunset/")
+    assert not core.sunset_landing("https://x.org/2024-widget/",
+                                   "https://x.org/2023/05/01/news/widget-sunset/")
+
+
+def test_a_series_notice_filed_after_the_items_year_matches():
+    from liveliness import core
+    assert core.sunset_landing("https://x.org/2024-report/", "https://x.org/blog/2025/report-sunset/")
+    assert not core.sunset_landing("https://x.org/2024-report/", "https://x.org/news/report-sunset/")
