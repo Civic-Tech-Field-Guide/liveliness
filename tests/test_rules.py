@@ -3694,3 +3694,11 @@ def test_a_skipped_section_lets_only_the_next_segment_name_the_product():
     from liveliness import core
     assert not core.sunset_landing("https://big.org/widget/xq/resources/", "https://big.org/widget-sunset")
     assert core.sunset_landing("https://big.org/widget/resources/", "https://big.org/widget-sunset")
+
+
+def test_a_product_subdomains_section_page_matches_its_parents_notice():
+    from liveliness import core
+    assert core.sunset_landing("https://widget.bigorg.org/news/", "https://bigorg.org/news/widget-sunset/")
+    assert core.sunset_landing("https://widget.bigorg.org/blog/",
+                               "https://www.bigorg.org/blog/widget-shutdown/")
+    assert not core.sunset_landing("https://www.bigorg.org/news/", "https://bigorg.org/news/bigorg-sunset/")

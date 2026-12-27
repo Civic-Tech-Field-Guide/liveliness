@@ -672,7 +672,12 @@ def sunset_landing(url, final, name=None):
     # organization's: a retired product's own news page sent to its parent's
     # notice. On the same site it is the organization's section, not the
     # product.
-    other_org = _registrable(urlparse(final).hostname) != _registrable(urlparse(url).hostname)
+    # Another site: a different host, www aside. A product's own subdomain
+    # (widget.bigorg.org) sent to its parent's notice counts.
+    def _site(u):
+        h = (urlparse(u).hostname or "").lower()
+        return h[4:] if h.startswith("www.") else h
+    other_org = _site(final) != _site(url)
     front_page = all(_is_locale_segment(seg)
                      or (_compact(seg) in _GENERIC_PRODUCTS
                          and (other_org or _compact(seg) not in _SECTIONS))
