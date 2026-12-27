@@ -534,7 +534,7 @@ def _is_locale_segment(seg):
         # English after any country is the common case on its own (uk-en,
         # tr-en, kr-en); other languages need CLDR's pair, so is-it stays a
         # name.
-        if parts[1] == "en" and _LOCALE_ALIASES.get(parts[0], parts[0]) in _ISO_REGIONS:
+        if parts[1] == "en" and (parts[0] in _ISO_REGIONS or parts[0] in _LOCALE_ALIASES):
             return True
     parts = [parts[0]] + [_LOCALE_ALIASES.get(x, x) for x in parts[1:]]
     return "-".join(parts) in _CLDR_LOCALES
@@ -635,14 +635,12 @@ def sunset_landing(url, final, name=None):
     product_seg = ""
     path_product = ""
     version = ""
-    skipping_to_product = False
     for idx in range(len(named) - 1, -1, -1):
         seg = named[idx]
         if _compact(seg, drop_filler=False) in _SECTIONS:
             if any((usable(_compact(x)) or usable(_compact(x, drop_filler=False)))
                    and _compact(x, drop_filler=False) not in _SECTIONS
                    for x in named[:idx]):
-                skipping_to_product = True
                 continue   # /widget/resources/ names the widget above it
             break          # a listed section page (/resources/) names no product
         if re.fullmatch(r"v\d+(?:\.\d+)*", seg, re.I):
@@ -667,7 +665,7 @@ def sunset_landing(url, final, name=None):
             product_seg = seg
             path_product = p
             break
-        if p not in _GENERIC_PRODUCTS and not skipping_to_product and not seg.isdigit():
+        if p not in _GENERIC_PRODUCTS and not seg.isdigit():
             break      # a number (/2024/, a page) is skipped like a generic page
     # A front page, alone, in one language, or its about page (/en/about/).
     # A section page (/news/, /blog/) counts too when the notice is another

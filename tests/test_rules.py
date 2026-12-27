@@ -3682,3 +3682,15 @@ def test_a_series_notice_filed_after_the_items_year_matches():
     from liveliness import core
     assert core.sunset_landing("https://x.org/2024-report/", "https://x.org/blog/2025/report-sunset/")
     assert not core.sunset_landing("https://x.org/2024-report/", "https://x.org/news/report-sunset/")
+
+
+def test_a_country_code_alias_before_english_is_a_locale():
+    from liveliness import core
+    for seg in ("eu-en", "la-en", "ww-en", "uk-en"):
+        assert core._is_locale_segment(seg), seg
+
+
+def test_a_skipped_section_lets_only_the_next_segment_name_the_product():
+    from liveliness import core
+    assert not core.sunset_landing("https://big.org/widget/xq/resources/", "https://big.org/widget-sunset")
+    assert core.sunset_landing("https://big.org/widget/resources/", "https://big.org/widget-sunset")
